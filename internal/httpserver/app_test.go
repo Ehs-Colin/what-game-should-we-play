@@ -45,9 +45,12 @@ func TestServesStaticFiles(t *testing.T) {
 		scriptContent = "console.log('static test');"
 		styleContent  = "body { color: black; }"
 	)
+	if err := os.Mkdir(filepath.Join(publicDirectory, "js"), 0o755); err != nil {
+		t.Fatalf("make js directory: %v", err)
+	}
 	for name, content := range map[string]string{
 		"index.html": indexContent,
-		"app.js":     scriptContent,
+		"js/main.js": scriptContent,
 		"styles.css": styleContent,
 	} {
 		if err := os.WriteFile(filepath.Join(publicDirectory, name), []byte(content), 0o644); err != nil {
@@ -69,7 +72,7 @@ func TestServesStaticFiles(t *testing.T) {
 		authenticated bool
 	}{
 		{name: "index", path: "/", body: indexContent, contentType: "text/html", authenticated: true},
-		{name: "script without session", path: "/app.js", body: scriptContent, contentType: "text/javascript"},
+		{name: "script without session", path: "/js/main.js", body: scriptContent, contentType: "text/javascript"},
 		{name: "style without session", path: "/styles.css", body: styleContent, contentType: "text/css"},
 	}
 	for _, test := range tests {
@@ -163,6 +166,72 @@ func TestServesAuthPagesWithoutSession(t *testing.T) {
 	}
 }
 
+func TestRendersPageTemplates(t *testing.T) {
+	publicDirectory := t.TempDir()
+	const indexContent = "<!doctype html><title>template test</title>{{template \"probe\" .}}"
+	if err := os.WriteFile(filepath.Join(publicDirectory, "index.html"), []byte(indexContent), 0o644); err != nil {
+		t.Fatalf("write index.html: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(publicDirectory, "pages"), 0o755); err != nil {
+		t.Fatalf("make pages directory: %v", err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(publicDirectory, "pages", "probe.html"),
+		[]byte(`{{define "probe"}}<p>probe</p>{{end}}`),
+		0o644,
+	); err != nil {
+		t.Fatalf("write pages/probe.html: %v", err)
+	}
+
+	application, err := New(nil, nil, testOptions(publicDirectory))
+	if err != nil {
+		t.Fatalf("new application: %v", err)
+	}
+	defer application.Close()
+
+	for _, route := range []string{"/", "/login", "/index.html"} {
+		t.Run("render "+route, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			application.Handler.ServeHTTP(recorder, authenticatedRequest(http.MethodGet, route))
+
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200 (%s)", recorder.Code, recorder.Body.String())
+			}
+			body := recorder.Body.String()
+			if !strings.Contains(body, "<p>probe</p>") {
+				t.Fatalf("body = %q, want the rendered probe partial", body)
+			}
+			if strings.Contains(body, "{{") {
+				t.Fatalf("body = %q, want no template syntax", body)
+			}
+		})
+	}
+
+	t.Run("partial is not a document", func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		application.Handler.ServeHTTP(recorder, authenticatedRequest(http.MethodGet, "/pages/probe.html"))
+
+		if recorder.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404 (%s)", recorder.Code, recorder.Body.String())
+		}
+	})
+
+	t.Run("missing partial fails at startup", func(t *testing.T) {
+		missingDirectory := t.TempDir()
+		if err := os.WriteFile(
+			filepath.Join(missingDirectory, "index.html"),
+			[]byte(`<!doctype html>{{template "missing" .}}`),
+			0o644,
+		); err != nil {
+			t.Fatalf("write index.html: %v", err)
+		}
+
+		if _, err := New(nil, nil, testOptions(missingDirectory)); err == nil {
+			t.Fatal("New succeeded with a missing partial")
+		}
+	})
+}
+
 func TestServesSPAFallbackForClientRoutes(t *testing.T) {
 	publicDirectory := t.TempDir()
 	const (
@@ -224,7 +293,7 @@ func TestServesSPAFallbackForClientRoutes(t *testing.T) {
 		}
 	})
 
-	missingAssets := []string{"/missing.js", "/missing.css", "/missing.png", "/nested/missing.json"}
+	missingAssets := []string{"/missing.js", "/missing.css", "/missing.png", "/nested/missing.json", "/app.js"}
 	for _, asset := range missingAssets {
 		t.Run("missing asset "+asset, func(t *testing.T) {
 			recorder := httptest.NewRecorder()

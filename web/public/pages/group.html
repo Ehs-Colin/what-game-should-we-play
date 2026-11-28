@@ -1,0 +1,341 @@
+{{define "group"}}
+<div class="card">
+    <header class="card__header">
+        <p class="eyebrow">Groups</p>
+        <h1 tabindex="-1">Find and view a group</h1>
+        <p class="lede">
+            An exact group name opens that group and its
+            members. Any other text lists the groups it
+            matches.
+        </p>
+        <button
+            id="create-group-button"
+            type="button"
+            class="button--secondary card__header-action"
+        >
+            + Create Group
+        </button>
+    </header>
+
+    <form id="group-form" class="lookup" novalidate>
+        <label for="group-name">Group name</label>
+        <div class="lookup__row">
+            <input
+                id="group-name"
+                name="name"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="e.g. Friday Night"
+                required
+            />
+            <button id="group-submit" type="submit">
+                Search
+            </button>
+        </div>
+        <p class="hint">
+            Exact names match ignoring case; partial names
+            list every group they match.
+        </p>
+    </form>
+
+    <p
+        id="group-status"
+        class="status"
+        role="status"
+        aria-live="polite"
+    ></p>
+
+    <section
+        id="group-summary"
+        class="panel"
+        hidden
+        aria-labelledby="group-summary-title"
+    >
+        <div class="section-heading">
+            <h2 id="group-summary-title" class="section-title">
+                Group
+            </h2>
+            <span
+                id="group-status-badge"
+                class="badge"
+                data-status="none"
+                >Empty</span
+            >
+        </div>
+        <dl id="group-summary-details" class="details"></dl>
+
+        <div id="group-actions" class="group-actions">
+            <button
+                id="group-rename-button"
+                type="button"
+                class="button--secondary"
+                aria-expanded="false"
+                aria-controls="group-rename-form"
+                data-group-mutation
+            >
+                Rename
+            </button>
+            <button
+                id="group-delete-button"
+                type="button"
+                class="button--secondary"
+                data-group-mutation
+            >
+                Delete group
+            </button>
+        </div>
+
+        <form
+            id="group-rename-form"
+            class="lookup"
+            novalidate
+            hidden
+        >
+            <label for="group-rename-name">New name</label>
+            <div class="lookup__row">
+                <input
+                    id="group-rename-name"
+                    name="name"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                    maxlength="64"
+                    required
+                />
+                <button
+                    id="group-rename-save"
+                    type="submit"
+                    data-group-mutation
+                >
+                    Save
+                </button>
+                <button
+                    id="group-rename-cancel"
+                    type="button"
+                    class="button--secondary"
+                >
+                    Cancel
+                </button>
+            </div>
+            <p
+                id="group-rename-status"
+                class="status"
+                role="status"
+                aria-live="polite"
+            ></p>
+        </form>
+    </section>
+
+    <section
+        id="group-members"
+        class="panel"
+        hidden
+        aria-labelledby="group-members-title"
+    >
+        <h2 id="group-members-title" class="section-title">
+            Members
+        </h2>
+
+        <section
+            id="group-members-controls"
+            class="controls"
+            aria-label="Sort members"
+        >
+            <label>
+                Sort by
+                <select id="group-members-sort">
+                    <option value="name">Name</option>
+                    <option value="updated">
+                        Last updated
+                    </option>
+                    <option value="owned">Owned apps</option>
+                    <option value="wishlist">
+                        Wishlist apps
+                    </option>
+                </select>
+            </label>
+            <label>
+                Direction
+                <select id="group-members-direction">
+                    <option value="asc">Ascending</option>
+                    <option value="desc">Descending</option>
+                </select>
+            </label>
+        </section>
+
+        <p id="group-members-count" class="hint"></p>
+
+        <div id="group-members-panel" class="table-scroll">
+            <table id="group-members-table" class="app-table">
+                <thead>
+                    <tr>
+                        <th scope="col">User</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Actions</th>
+                        <th
+                            scope="col"
+                            class="app-expand-heading"
+                            aria-label="Expand"
+                        ></th>
+                    </tr>
+                </thead>
+                <tbody id="group-member-rows"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section
+        id="group-add-members"
+        class="panel"
+        hidden
+        aria-labelledby="group-add-members-title"
+    >
+        <h2 id="group-add-members-title" class="section-title">
+            Add members
+        </h2>
+        <form id="group-add-form" class="lookup" novalidate>
+            <label for="group-add-name"
+                >Search Steam users</label
+            >
+            <div class="lookup__row">
+                <input
+                    id="group-add-name"
+                    name="name"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="e.g. gaben"
+                    required
+                />
+                <button id="group-add-button" type="submit">
+                    Search
+                </button>
+            </div>
+            <p class="hint">
+                Partial, case-insensitive match on stored Steam
+                names.
+            </p>
+        </form>
+        <p
+            id="group-add-status"
+            class="status"
+            role="status"
+            aria-live="polite"
+        ></p>
+        <ul id="group-add-results" class="result-list"></ul>
+    </section>
+
+    <section
+        id="search-groups-controls"
+        class="controls"
+        aria-label="Sort results"
+        hidden
+    >
+        <label>
+            Sort by
+            <select id="search-groups-sort">
+                <option value="name">Name</option>
+                <option value="members">Member count</option>
+            </select>
+        </label>
+        <label>
+            Direction
+            <select id="search-groups-direction">
+                <option value="asc">Ascending</option>
+                <option value="desc">Descending</option>
+            </select>
+        </label>
+        <button
+            id="search-groups-reset"
+            type="button"
+            class="button--secondary"
+        >
+            Reset
+        </button>
+    </section>
+
+    <p
+        id="search-groups-status"
+        class="status"
+        role="status"
+        aria-live="polite"
+    ></p>
+
+    <div id="search-groups-toolbar" class="app-toolbar" hidden>
+        <p id="search-groups-count" class="hint"></p>
+        <label>
+            Rows per page
+            <select id="search-groups-page-size">
+                <option value="10">10</option>
+                <option value="25">25</option>
+                <option value="50">50</option>
+            </select>
+        </label>
+    </div>
+
+    <div
+        id="search-groups-results-panel"
+        class="table-scroll"
+        hidden
+    >
+        <table id="search-groups-table" class="app-table">
+            <thead>
+                <tr>
+                    <th scope="col">Group</th>
+                    <th scope="col">Status</th>
+                    <th
+                        scope="col"
+                        class="app-expand-heading"
+                        aria-label="Expand"
+                    ></th>
+                </tr>
+            </thead>
+            <tbody id="search-groups-results"></tbody>
+        </table>
+    </div>
+
+    <nav
+        id="search-groups-pagination"
+        class="pagination"
+        aria-label="Search result pages"
+    ></nav>
+
+    <dialog id="create-group-dialog" aria-labelledby="create-group-title">
+        <h2 id="create-group-title" class="section-title">
+            Create a group
+        </h2>
+        <form id="group-create-form" class="lookup" novalidate>
+            <label for="group-create-name">Group name</label>
+            <input
+                id="group-create-name"
+                name="name"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                maxlength="64"
+                placeholder="New group name"
+                required
+            />
+            <p
+                id="group-create-status"
+                class="status"
+                role="status"
+                aria-live="polite"
+            ></p>
+            <div class="group-actions">
+                <button id="group-create-button" type="submit">
+                    Create
+                </button>
+                <button
+                    id="group-create-cancel"
+                    type="button"
+                    class="button--secondary"
+                >
+                    Cancel
+                </button>
+            </div>
+        </form>
+    </dialog>
+</div>
+{{end}}

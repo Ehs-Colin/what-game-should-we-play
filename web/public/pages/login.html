@@ -1,0 +1,38 @@
+{{define "login"}}
+<div class="card auth-card">
+    <header class="card__header">
+        <p class="eyebrow">Sign in</p>
+        <h1 tabindex="-1">Sign in to Game Picker Utility</h1>
+    </header>
+
+    <form id="login-form" class="lookup auth-form" novalidate>
+        <label for="login-username">Username</label>
+        <input
+            id="login-username"
+            name="username"
+            type="text"
+            autocomplete="username"
+            spellcheck="false"
+            required
+        />
+
+        <label for="login-password">Password</label>
+        <input
+            id="login-password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+        />
+
+        <button id="login-button" type="submit">Sign in</button>
+    </form>
+
+    <p
+        id="login-status"
+        class="status"
+        role="status"
+        aria-live="polite"
+    ></p>
+</div>
+{{end}}

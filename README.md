@@ -141,6 +141,8 @@ client IP, or leave rate limiting to the app.
 
 ## Tests
 
+### Go
+
 Tests that need a database read `TEST_DATABASE_URL` and are skipped when it
 isn't set. Each test runs in its own schema, which is dropped afterwards, so
 you can point it at the development database:
@@ -148,3 +150,18 @@ you can point it at the development database:
 ```sh
 TEST_DATABASE_URL=postgres://wgswp:change-me@localhost:5432/wgswp?sslmode=disable go test ./...
 ```
+
+### Front end
+
+The browser code under `web/public/js` has dependency-free suites in `test/js`,
+run with Node's built-in test runner:
+
+```sh
+npm test
+```
+
+There is nothing to install: `package.json` declares no dependencies and there
+is no lockfile, only Node 22 or newer. The suites import the real modules
+against the same shell the server renders, from `web/public/index.html` and
+`web/public/pages/*.html`, so a selector that stops matching the markup fails
+the run instead of breaking a page silently.

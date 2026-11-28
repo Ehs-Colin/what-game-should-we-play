@@ -27,3 +27,10 @@ custom seeding is needed. See `cmd/test/README.md` for the fixture list.
 
 `go test ./...` is separate: it reads `TEST_DATABASE_URL` as described in the
 root README and does not use this environment.
+
+Front-end suites live in `test/js` and run with `npm test` (Node 22+, no
+dependencies to install). They import the modules under `web/public/js` against
+the parsed shell from `web/public/index.html` and `web/public/pages/*.html`, so
+they need neither the test environment nor a database. Run them after any change
+to `web/public/js`, and keep new selectors covered: a selector that matches
+nothing in the markup fails the run.
