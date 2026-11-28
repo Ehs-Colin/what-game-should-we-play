@@ -27,7 +27,7 @@ func isPublicRequest(request *http.Request) bool {
 		return true
 	case request.Method == http.MethodGet && (path == "/login" || path == "/create-account"):
 		return true
-	case request.Method == http.MethodGet && (path == "/styles.css" || path == "/app.js" || path == "/favicon.ico"):
+	case request.Method == http.MethodGet && (path == "/styles.css" || strings.HasPrefix(path, "/js/") || path == "/favicon.ico"):
 		return true
 	case request.Method == http.MethodPost && path == "/api/auth/login":
 		return true

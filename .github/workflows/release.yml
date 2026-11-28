@@ -28,6 +28,14 @@ jobs:
       - name: Test
         run: go test ./...
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test frontend
+        run: npm test
+
   build:
     name: Build linux/${{ matrix.arch }}
     needs: verify

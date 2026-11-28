@@ -3,6 +3,8 @@ package httpserver
 import (
 	"database/sql"
 	"fmt"
+	"html/template"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
@@ -42,6 +44,23 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 	if err != nil {
 		return nil, fmt.Errorf("open public directory: %w", err)
 	}
+
+	pageTemplate, err := template.New("index.html").ParseFS(publicRoot.FS(), "index.html")
+	if err != nil {
+		return nil, fmt.Errorf("parse index template: %w", err)
+	}
+	if _, err := fs.Stat(publicRoot.FS(), "pages"); err == nil {
+		pageTemplate, err = pageTemplate.ParseFS(publicRoot.FS(), "pages/*.html")
+		if err != nil {
+			return nil, fmt.Errorf("parse page templates: %w", err)
+		}
+	}
+	// Fail fast on a missing partial instead of at the first request.
+	var probe strings.Builder
+	if err := pageTemplate.ExecuteTemplate(&probe, "index.html", nil); err != nil {
+		return nil, fmt.Errorf("render index template: %w", err)
+	}
+
 	//TODO::Implement logger
 	dynamicMux := http.NewServeMux()
 
@@ -83,7 +102,7 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 	// Serve the static front end. The API patterns above are more specific, so
 	// they take precedence over this catch-all. Unknown extensionless paths
 	// fall back to index.html so client-side routes survive a hard refresh.
-	dynamicMux.Handle("GET /", newSPAHandler(publicRoot))
+	dynamicMux.Handle("GET /", newSPAHandler(publicRoot, pageTemplate))
 
 	rateLimitSettings := rateLimitOptions{
 		window:  time.Minute,
@@ -125,16 +144,21 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 	return &Application{Handler: handler, publicRoot: publicRoot}, nil
 }
 
-func newSPAHandler(publicRoot *os.Root) http.Handler {
+func newSPAHandler(publicRoot *os.Root, pageTemplate *template.Template) http.Handler {
 	fileServer := http.FileServer(http.FS(publicRoot.FS()))
 	return http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
-		if request.URL.Path == "/api" || strings.HasPrefix(request.URL.Path, "/api/") {
+		if isAPIRequest(request.URL.Path) {
 			http.NotFound(responseWriter, request)
 			return
 		}
 
 		name := strings.TrimPrefix(path.Clean(request.URL.Path), "/")
-		if name != "" && name != "." {
+		// Partials are templates, never standalone documents.
+		if strings.HasPrefix(name, "pages/") {
+			http.NotFound(responseWriter, request)
+			return
+		}
+		if name != "" && name != "." && name != "index.html" {
 			if info, err := publicRoot.Stat(name); err == nil && !info.IsDir() {
 				fileServer.ServeHTTP(responseWriter, request)
 				return
@@ -145,11 +169,14 @@ func newSPAHandler(publicRoot *os.Root) http.Handler {
 			}
 		}
 
-		// Extensionless paths that do not exist are client-side routes. Serve
+		// Extensionless paths that do not exist are client-side routes. Render
 		// the SPA shell instead of masking a missing asset with HTML.
-		clone := request.Clone(request.Context())
-		clone.URL.Path = "/"
-		fileServer.ServeHTTP(responseWriter, clone)
+		responseWriter.Header().Set("Content-Type", "text/html; charset=utf-8")
+		responseWriter.Header().Set("Cache-Control", "no-cache")
+		if err := pageTemplate.ExecuteTemplate(responseWriter, "index.html", nil); err != nil {
+			http.Error(responseWriter, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			return
+		}
 	})
 }
 

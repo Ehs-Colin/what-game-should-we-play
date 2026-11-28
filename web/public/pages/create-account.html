@@ -1,0 +1,70 @@
+{{define "create-account"}}
+<div class="card auth-card">
+    <header class="card__header">
+        <p class="eyebrow">First-time setup</p>
+        <h1 tabindex="-1">Create your real account</h1>
+        <p class="lede">
+            The default account is temporary. Creating a real
+            account disables the default account immediately.
+        </p>
+    </header>
+
+    <form
+        id="create-account-form"
+        class="lookup auth-form"
+        novalidate
+    >
+        <label for="create-username">New username</label>
+        <input
+            id="create-username"
+            name="username"
+            type="text"
+            autocomplete="username"
+            spellcheck="false"
+            required
+        />
+
+        <label for="create-password">New password</label>
+        <input
+            id="create-password"
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            required
+        />
+
+        <label for="create-password-confirm"
+            >Confirm new password</label
+        >
+        <input
+            id="create-password-confirm"
+            name="confirmPassword"
+            type="password"
+            autocomplete="new-password"
+            required
+        />
+
+        <label for="create-default-password"
+            >Current default password</label
+        >
+        <input
+            id="create-default-password"
+            name="defaultPassword"
+            type="password"
+            autocomplete="current-password"
+            required
+        />
+
+        <button id="create-account-button" type="submit">
+            Create account
+        </button>
+    </form>
+
+    <p
+        id="create-account-status"
+        class="status"
+        role="status"
+        aria-live="polite"
+    ></p>
+</div>
+{{end}}

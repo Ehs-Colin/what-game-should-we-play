@@ -1,0 +1,211 @@
+{{define "common-games"}}
+<div class="card">
+    <header class="card__header">
+        <p class="eyebrow">Find Common Games</p>
+        <h1 tabindex="-1">
+            Find games your group can play together
+        </h1>
+        <p class="lede">
+            Pick at least two imported Steam users, then find
+            multiplayer games they own or want.
+        </p>
+    </header>
+
+    <form
+        id="common-games-search-form"
+        class="lookup"
+        novalidate
+    >
+        <label for="common-games-search-name"
+            >Search users and groups</label
+        >
+        <div class="lookup__row">
+            <input
+                id="common-games-search-name"
+                name="name"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="e.g. gaben"
+                required
+            />
+            <button
+                id="common-games-search-button"
+                type="submit"
+            >
+                Search
+            </button>
+        </div>
+        <p class="hint">
+            Partial, case-insensitive match on Steam names and
+            group names.
+        </p>
+    </form>
+
+    <p
+        id="common-games-search-status"
+        class="status"
+        role="status"
+        aria-live="polite"
+    ></p>
+
+    <section
+        id="common-games-search-results-panel"
+        hidden
+        aria-labelledby="common-games-search-results-title"
+    >
+        <h2
+            id="common-games-search-results-title"
+            class="section-title"
+        >
+            Search results
+        </h2>
+        <div id="common-games-user-results-section" hidden>
+            <h3 class="subsection-title">Users</h3>
+            <ul
+                id="common-games-search-results"
+                class="result-list"
+            ></ul>
+        </div>
+        <div id="common-games-group-results-section" hidden>
+            <h3 class="subsection-title">Groups</h3>
+            <ul
+                id="common-games-group-results"
+                class="result-list"
+            ></ul>
+        </div>
+    </section>
+
+    <section
+        id="common-games-selected-panel"
+        class="panel"
+        aria-labelledby="common-games-selected-title"
+    >
+        <div class="section-heading">
+            <h2
+                id="common-games-selected-title"
+                class="section-title"
+            >
+                Selection
+            </h2>
+            <span
+                id="common-games-selected-count"
+                class="badge"
+            >
+                0 / 25
+            </span>
+        </div>
+        <p id="common-games-selected-empty" class="hint">
+            No users or groups selected yet. Search above and
+            add at least two users.
+        </p>
+        <div id="common-games-selected-groups-section" hidden>
+            <h3 class="subsection-title">Selected groups</h3>
+            <ul
+                id="common-games-selected-groups"
+                class="selected-users"
+            ></ul>
+        </div>
+        <div id="common-games-selected-users-section" hidden>
+            <h3 class="subsection-title">Selected users</h3>
+            <ul
+                id="common-games-selected-list"
+                class="selected-users"
+            ></ul>
+        </div>
+        <p
+            id="common-games-selected-hint"
+            class="hint"
+            hidden
+        ></p>
+    </section>
+
+    <div class="common-games-controls">
+        <label for="common-games-limit">
+            Maximum games
+            <input
+                id="common-games-limit"
+                type="number"
+                min="1"
+                max="100"
+                step="1"
+                value="10"
+                inputmode="numeric"
+            />
+        </label>
+        <button id="common-games-submit" type="button" disabled>
+            Find Common Games
+        </button>
+    </div>
+    <p class="hint">
+        Choose between 1 and 100 games. The API default is 10.
+    </p>
+    <p id="common-games-submit-hint" class="hint">
+        Select at least 2 distinct users to continue.
+    </p>
+
+    <p
+        id="common-games-status"
+        class="status"
+        role="status"
+        aria-live="polite"
+    ></p>
+
+    <section
+        id="common-games-results"
+        hidden
+        aria-labelledby="common-games-results-title"
+        aria-busy="false"
+    >
+        <div class="section-heading">
+            <h2
+                id="common-games-results-title"
+                class="section-title"
+            >
+                Common games
+            </h2>
+            <span
+                id="common-games-results-count"
+                class="badge"
+            ></span>
+        </div>
+        <div
+            id="common-games-query-users"
+            class="query-users"
+        ></div>
+        <p id="common-games-results-empty" class="hint" hidden>
+            No common multiplayer games found for these users.
+        </p>
+        <div
+            id="common-games-table-scroll"
+            class="table-scroll"
+        >
+            <table
+                id="common-games-app-table"
+                class="app-table"
+            >
+                <thead>
+                    <tr>
+                        <th scope="col">App</th>
+                        <th scope="col">Price</th>
+                        <th
+                            scope="col"
+                            class="app-expand-heading"
+                            aria-label="Expand"
+                        ></th>
+                    </tr>
+                </thead>
+                <tbody id="common-games-game-rows"></tbody>
+            </table>
+        </div>
+        <p
+            id="common-games-note"
+            class="hint common-games-note"
+        >
+            A user who owns and wishlists the same game is
+            counted once in the combined total, so owned and
+            wishlist percentages can add up to more than 100%.
+        </p>
+    </section>
+</div>
+{{end}}
