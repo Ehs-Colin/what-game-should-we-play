@@ -61,7 +61,6 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 		return nil, fmt.Errorf("render index template: %w", err)
 	}
 
-	//TODO::Implement logger
 	dynamicMux := http.NewServeMux()
 
 	apiStore := api.NewStore(database, options.SteamApiKey, options.SteamClient)
@@ -121,16 +120,6 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 	mainMux.HandleFunc("GET /health", func(responseWriter http.ResponseWriter, _ *http.Request) {
 		httpx.RespondWithJSON(responseWriter, http.StatusOK, map[string]any{"ok": true, "app": "what-game-should-we-play"})
 	})
-	// staticHandler := newStaticHandler(publicRoot)
-	// mainMux.Handle("GET /reset.css", staticHandler)
-	// mainMux.Handle("GET /styles.css", staticHandler)
-	// mainMux.Handle("GET /passkey.js", staticHandler)
-	// mainMux.Handle("GET /vendor/simplewebauthn/index.umd.min.js", staticHandler)
-	// mainMux.Handle("GET /shipping-widget.css", staticHandler)
-	// mainMux.Handle("GET /shipping-widget.html", staticHandler)
-	// mainMux.Handle("GET /shipping-widget.js", staticHandler)
-	// mainMux.Handle("GET /product-photos/{filename}", staticHandler)
-	// mainMux.HandleFunc("POST /integrations/pawpal/webhook", pawPalHandler.Webhook)
 	mainMux.Handle("/", dynamicHandler)
 
 	handler := applyMiddleware(
