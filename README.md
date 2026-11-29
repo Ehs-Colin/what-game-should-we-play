@@ -1,8 +1,15 @@
 # Game Picker Utility
 
+Game Picker Utility is a self-hosted web application that helps groups decide what to play by importing multiple Steam users' owned and wishlisted games into a local database and finding the titles they have in common. It supports reusable groups and ad hoc user selection to find common games. It caches steam users and games for quicker comparison results with detailed information on each multiplayer game. The application can be deployed with Docker, as a Proxmox LXC container, or natively under systemd behind a TLS-terminating reverse proxy. The aim is to answer one simple question:
+
 > What Game Should We Play?
 
-WIP Custom api program to suggest common owned or wishlisted games between multiple steam users.
+## Installation
+
+Deployment guides for Docker, Proxmox VE LXC, and a native from-source install
+with systemd are in [`docs/install`](docs/install/README.md). The sections below
+cover local development, configuration, and reverse proxy details shared by all
+deployments.
 
 ## Local development
 
@@ -27,10 +34,10 @@ DEFAULT_ADMIN_USERNAME=admin
 DEFAULT_ADMIN_PASSWORD=change-this-before-first-login
 ```
 
-Start the database and the server:
+Start only the database with Compose, then run the server locally:
 
 ```sh
-docker compose up -d
+docker compose up -d postgres
 go run ./cmd/server
 ```
 

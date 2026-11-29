@@ -1,8 +1,8 @@
 # Split the front end into page modules plan
 
-Status: proposed
+Status: Completed
 
-Date: 2026-11-27
+Date: 2026-11-28
 
 ## Goal
 
@@ -20,28 +20,28 @@ behaviour:
 
 ## Resolved decisions
 
-| Topic             | Decision                                                                                                                |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| HTML split        | Go `html/template`: `index.html` becomes a shell and each page's markup moves to `web/public/pages/<page>.html`.        |
-| JS modules        | Native ES modules, loaded with `<script type="module">`. No bundler, no build step, no dependencies.                    |
-| Granularity       | One module per page plus shared `js/core/*` modules. Large pages stay whole.                                            |
-| CSS               | Unchanged: one `styles.css`.                                                                                            |
-| Verification      | Add dependency-free `node --test` suites in the repo, plus the existing browser checks and the seeded test environment. |
-| Templates location| `web/public/pages/` so Docker, release archives, and Proxmox installs keep working without new copy rules.              |
+| Topic              | Decision                                                                                                                |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| HTML split         | Go `html/template`: `index.html` becomes a shell and each page's markup moves to `web/public/pages/<page>.html`.        |
+| JS modules         | Native ES modules, loaded with `<script type="module">`. No bundler, no build step, no dependencies.                    |
+| Granularity        | One module per page plus shared `js/core/*` modules. Large pages stay whole.                                            |
+| CSS                | Unchanged: one `styles.css`.                                                                                            |
+| Verification       | Add dependency-free `node --test` suites in the repo, plus the existing browser checks and the seeded test environment. |
+| Templates location | `web/public/pages/` so Docker, release archives, and Proxmox installs keep working without new copy rules.              |
 
 ## Current structure
 
 `index.html` has a shared header/nav and seven top-level views:
 
-| Route              | Section              | Notes                                              |
-| ------------------ | -------------------- | -------------------------------------------------- |
-| `/login`           | `#view-login`        | Public                                             |
-| `/create-account`  | `#view-create-account` | Public                                           |
-| `/admin-panel`     | `#view-dashboard`    | Dashboard metrics plus import jobs list            |
-| `/import`          | `#view-import`       | Lookup, import, polling                            |
-| `/user`            | `#view-user`         | Combined search and user view                      |
-| `/group`           | `#view-group`        | Combined search, group view, and management        |
-| `/`                | `#view-common-games` | Default page                                       |
+| Route             | Section                | Notes                                       |
+| ----------------- | ---------------------- | ------------------------------------------- |
+| `/login`          | `#view-login`          | Public                                      |
+| `/create-account` | `#view-create-account` | Public                                      |
+| `/admin-panel`    | `#view-dashboard`      | Dashboard metrics plus import jobs list     |
+| `/import`         | `#view-import`         | Lookup, import, polling                     |
+| `/user`           | `#view-user`           | Combined search and user view               |
+| `/group`          | `#view-group`          | Combined search, group view, and management |
+| `/`               | `#view-common-games`   | Default page                                |
 
 `app.js` is one classic script with:
 
@@ -147,9 +147,7 @@ Move the inner markup of each section to its file, wrapped in a define:
 
 ```html
 {{define "login"}}
-<div class="card">
-    ...
-</div>
+<div class="card">...</div>
 {{end}}
 ```
 
@@ -267,12 +265,12 @@ Update `internal/httpserver/app_test.go`:
 - `TestServesAuthPagesWithoutSession` and `TestServesSPAFallbackForClientRoutes`
   keep their plain `index.html`; they pass through the template unchanged.
 - Add `TestRendersPageTemplates`:
-  - write `index.html` with `{{template "probe" .}}`,
-  - write `pages/probe.html` with `{{define "probe"}}<p>probe</p>{{end}}`,
-  - request `/`, `/login`, and `/index.html`, and assert the rendered output
-    contains the probe markup and no `{{`,
-  - request `/pages/probe.html` and assert 404,
-  - build an app whose shell calls a missing partial and assert `New` fails.
+    - write `index.html` with `{{template "probe" .}}`,
+    - write `pages/probe.html` with `{{define "probe"}}<p>probe</p>{{end}}`,
+    - request `/`, `/login`, and `/index.html`, and assert the rendered output
+      contains the probe markup and no `{{`,
+    - request `/pages/probe.html` and assert 404,
+    - build an app whose shell calls a missing partial and assert `New` fails.
 - Add a case proving a missing partial fails at startup, not at request time.
 
 Update `internal/httpserver/auth_test.go`:
@@ -298,14 +296,14 @@ Create `web/public/js/core/` and move shared code out of `app.js`. After this
 phase `app.js` imports the core and still contains all page code, so the app
 stays runnable.
 
-| Module            | Contents (current `app.js`)                                                                                     |
-| ----------------- | --------------------------------------------------------------------------------------------------------------- |
-| `core/api.js`     | `apiFetch`, `readError`, `errorMessage`, `isAbort`                                                              |
-| `core/dom.js`     | `newElement`, `badge`, `formatCount`, `formatDateTime`, `detailRow`, `detailRowNode`, `safeExternalURL`         |
-| `core/pagination.js` | `renderPagination`, `paginationButton`, `paginationItems`, `totalPageCount`, `clampPage`                     |
-| `core/auth.js`    | `authState`, `refreshSession`, `applyAuthSession`, `applyLoginResult`, `clearAuthState`, `authRedirectFor`, `nextRouteAfterLogin` |
-| `core/router.js`  | `ROUTES`, `LEGACY_ROUTE_REDIRECTS`, `ROUTE_TITLES`, `currentRoute`, `currentHref`, `registerPage`, `renderRoute`, `normalizePath`, `updateAuthChrome`, `logout`, `startRouter` |
-| `core/ui.js`      | `importStatus`, `buildExpandToggle`, `sortSteamUsers`, `compareSearch*`, `buildSteamUserRows`, `buildSearchResultDetails`, `buildUserGroupsDetailRow`, `buildGroupChip`, `buildProfileURLRow`, `searchStat` |
+| Module               | Contents (current `app.js`)                                                                                                                                                                                 |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core/api.js`        | `apiFetch`, `readError`, `errorMessage`, `isAbort`                                                                                                                                                          |
+| `core/dom.js`        | `newElement`, `badge`, `formatCount`, `formatDateTime`, `detailRow`, `detailRowNode`, `safeExternalURL`                                                                                                     |
+| `core/pagination.js` | `renderPagination`, `paginationButton`, `paginationItems`, `totalPageCount`, `clampPage`                                                                                                                    |
+| `core/auth.js`       | `authState`, `refreshSession`, `applyAuthSession`, `applyLoginResult`, `clearAuthState`, `authRedirectFor`, `nextRouteAfterLogin`                                                                           |
+| `core/router.js`     | `ROUTES`, `LEGACY_ROUTE_REDIRECTS`, `ROUTE_TITLES`, `currentRoute`, `currentHref`, `registerPage`, `renderRoute`, `normalizePath`, `updateAuthChrome`, `logout`, `startRouter`                              |
+| `core/ui.js`         | `importStatus`, `buildExpandToggle`, `sortSteamUsers`, `compareSearch*`, `buildSteamUserRows`, `buildSearchResultDetails`, `buildUserGroupsDetailRow`, `buildGroupChip`, `buildProfileURLRow`, `searchStat` |
 
 Import direction, to keep the module graph acyclic:
 
@@ -347,15 +345,15 @@ Move one page at a time. After each move, run the app and the relevant tests.
 The current source ranges are from commit `19e0783`; confirm them while
 extracting because earlier moves shift line numbers.
 
-| Page module                | Route              | Current `app.js` area (approx.)            | Notable contents                                                                 |
-| -------------------------- | ------------------ | ------------------------------------------ | -------------------------------------------------------------------------------- |
-| `pages/login.js`           | `/login`           | 1483–1545, 1552–1604, 5657–5660            | `login`, login status/busy helpers, `enterLogin`, login form listener            |
-| `pages/create-account.js`  | `/create-account`  | 1604–1668, 5661–5674                       | `createRealAccount`, status/busy helpers, `enterCreateAccount`                   |
-| `pages/import.js`          | `/import`          | 715–1393, 871–889                          | lookup, polling, job rendering, `enterImport`/`leaveImport`, import form listeners |
-| `pages/user.js`            | `/user`            | 1697–2160, 3053–4080                       | user search, user view, user groups, apps, URL sync, pagination wiring           |
-| `pages/group.js`           | `/group`           | 2162–2402, 2406–3052                       | group search, group view, members, create/rename/delete, add/remove members      |
-| `pages/common-games.js`    | `/`                | 4081–5238                                  | selection, search, results, percentage colours, URL sync                         |
-| `pages/admin-panel.js`     | `/admin-panel`     | 5239–5656                                  | dashboard timer, metrics, import jobs list, status filter, pagination            |
+| Page module               | Route             | Current `app.js` area (approx.) | Notable contents                                                                   |
+| ------------------------- | ----------------- | ------------------------------- | ---------------------------------------------------------------------------------- |
+| `pages/login.js`          | `/login`          | 1483–1545, 1552–1604, 5657–5660 | `login`, login status/busy helpers, `enterLogin`, login form listener              |
+| `pages/create-account.js` | `/create-account` | 1604–1668, 5661–5674            | `createRealAccount`, status/busy helpers, `enterCreateAccount`                     |
+| `pages/import.js`         | `/import`         | 715–1393, 871–889               | lookup, polling, job rendering, `enterImport`/`leaveImport`, import form listeners |
+| `pages/user.js`           | `/user`           | 1697–2160, 3053–4080            | user search, user view, user groups, apps, URL sync, pagination wiring             |
+| `pages/group.js`          | `/group`          | 2162–2402, 2406–3052            | group search, group view, members, create/rename/delete, add/remove members        |
+| `pages/common-games.js`   | `/`               | 4081–5238                       | selection, search, results, percentage colours, URL sync                           |
+| `pages/admin-panel.js`    | `/admin-panel`    | 5239–5656                       | dashboard timer, metrics, import jobs list, status filter, pagination              |
 
 Each page module:
 
@@ -380,14 +378,14 @@ Shared constants move to their consumers:
 
 Shared state moves as follows:
 
-| State                                                                 | Module             |
-| --------------------------------------------------------------------- | ------------------ |
-| `authState`                                                           | `core/auth.js`     |
-| `currentRoute`, `currentHref`                                         | `core/router.js`   |
-| `importToken`, `lookupController`, `lookupBusy`, `poll*`, `lastJob`, `currentLookup*` | `pages/import.js`  |
-| `dashboardTimer`, `dashboardController`, `importJobs*`, `expandedImportJobs` | `pages/admin-panel.js` |
-| `searchToken`, `searchController`, `searchBusy`, `searchUsers`, `searchPage`, `searchRowsPerPage` | `pages/user.js` |
-| `searchGroups*`                                                       | `pages/group.js`   |
+| State                                                                                             | Module                 |
+| ------------------------------------------------------------------------------------------------- | ---------------------- |
+| `authState`                                                                                       | `core/auth.js`         |
+| `currentRoute`, `currentHref`                                                                     | `core/router.js`       |
+| `importToken`, `lookupController`, `lookupBusy`, `poll*`, `lastJob`, `currentLookup*`             | `pages/import.js`      |
+| `dashboardTimer`, `dashboardController`, `importJobs*`, `expandedImportJobs`                      | `pages/admin-panel.js` |
+| `searchToken`, `searchController`, `searchBusy`, `searchUsers`, `searchPage`, `searchRowsPerPage` | `pages/user.js`        |
+| `searchGroups*`                                                                                   | `pages/group.js`       |
 
 Do not move `buildGroupRows` into `core/ui.js`; only the group page uses it.
 `buildSteamUserRows` must move to `core/ui.js` because both the user page and
@@ -477,13 +475,13 @@ timers. Extend it with:
 
 ### 5.3 Test files
 
-| File                    | Coverage                                                                                                   |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `pages.test.mjs`        | Every page module imports against the real shell, registers its lifecycle, and queries only existing nodes. |
-| `router.test.mjs`       | Route table, section visibility, legacy `/search` redirects, auth redirects, `aria-current`, document title. |
-| `auth.test.mjs`         | Session bootstrap, `applyLoginResult`, `clearAuthState`, `authRedirectFor`, `nextRouteAfterLogin`.          |
-| `api.test.mjs`          | `apiFetch` JSON success, error body, network error, abort.                                                  |
-| `admin-panel.test.mjs`  | Port the existing import-jobs filter checks: status filtering, hidden count, no-match message, page reset, refresh persistence, outside click, Escape. |
+| File                   | Coverage                                                                                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pages.test.mjs`       | Every page module imports against the real shell, registers its lifecycle, and queries only existing nodes.                                            |
+| `router.test.mjs`      | Route table, section visibility, legacy `/search` redirects, auth redirects, `aria-current`, document title.                                           |
+| `auth.test.mjs`        | Session bootstrap, `applyLoginResult`, `clearAuthState`, `authRedirectFor`, `nextRouteAfterLogin`.                                                     |
+| `api.test.mjs`         | `apiFetch` JSON success, error body, network error, abort.                                                                                             |
+| `admin-panel.test.mjs` | Port the existing import-jobs filter checks: status filtering, hidden count, no-match message, page reset, refresh persistence, outside click, Escape. |
 
 The `admin-panel` suite replaces the scratch harness as the regression test for
 the filter feature.
@@ -494,13 +492,13 @@ Add Node setup and `npm test` to the existing `verify` job in
 `.github/workflows/release.yml`, after `go test ./...`:
 
 ```yaml
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
+- name: Set up Node
+  uses: actions/setup-node@v4
+  with:
+      node-version: 22
 
-      - name: Test frontend
-        run: npm test
+- name: Test frontend
+  run: npm test
 ```
 
 The repo only runs CI at release time today; this keeps that cadence. A
@@ -555,17 +553,17 @@ For each route (`/login`, `/create-account`, `/admin-panel`, `/import`,
 
 ## Risks and mitigations
 
-| Risk | Mitigation |
-| ---- | ---------- |
-| A missing partial fails at request time | `New` executes the shell once at startup and returns an error. |
-| A page module queries a missing element and throws during import, breaking every page | `pages.test.mjs` imports every module against the real markup and fails on any selector absent from the shell/partials. |
-| Circular imports between auth and router | `auth.js` never imports `router.js`; `logout` and chrome updates live in `router.js`. |
-| Module order changes behaviour | Use a plain `type="module"` script (deferred), never `async`; page modules only attach listeners and register lifecycles. |
-| Login page cannot load JS before a session | Whitelist the `/js/` prefix in `isPublicRequest`. |
-| Raw partials exposed as documents | `newSPAHandler` 404s `/pages/`. |
-| Raw `{{template}}` source served for `/index.html` | The handler renders the template for `index.html` as well as `/`. |
-| Release/install copies miss the new files | Templates and modules live under `web/public/`, which every existing copy rule already includes. |
-| Browser caches stale modules | `FileServer` keeps conditional GET for `/js/*`; the shell sends `Cache-Control: no-cache`. |
+| Risk                                                                                  | Mitigation                                                                                                                |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| A missing partial fails at request time                                               | `New` executes the shell once at startup and returns an error.                                                            |
+| A page module queries a missing element and throws during import, breaking every page | `pages.test.mjs` imports every module against the real markup and fails on any selector absent from the shell/partials.   |
+| Circular imports between auth and router                                              | `auth.js` never imports `router.js`; `logout` and chrome updates live in `router.js`.                                     |
+| Module order changes behaviour                                                        | Use a plain `type="module"` script (deferred), never `async`; page modules only attach listeners and register lifecycles. |
+| Login page cannot load JS before a session                                            | Whitelist the `/js/` prefix in `isPublicRequest`.                                                                         |
+| Raw partials exposed as documents                                                     | `newSPAHandler` 404s `/pages/`.                                                                                           |
+| Raw `{{template}}` source served for `/index.html`                                    | The handler renders the template for `index.html` as well as `/`.                                                         |
+| Release/install copies miss the new files                                             | Templates and modules live under `web/public/`, which every existing copy rule already includes.                          |
+| Browser caches stale modules                                                          | `FileServer` keeps conditional GET for `/js/*`; the shell sends `Cache-Control: no-cache`.                                |
 
 ## Out of scope
 
