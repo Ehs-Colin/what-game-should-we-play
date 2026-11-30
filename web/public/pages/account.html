@@ -1,0 +1,72 @@
+{{define "account"}}
+<div class="card">
+    <header class="card__header">
+        <p class="eyebrow">Account</p>
+        <h1 tabindex="-1">User settings</h1>
+        <p class="lede">
+            Update the profile shown in the menu bar, or change your password.
+        </p>
+    </header>
+
+    <form id="account-form" class="account-form" novalidate>
+        <label for="account-username">Username</label>
+        <input id="account-username" name="username" type="text"
+               autocomplete="username" spellcheck="false" maxlength="64" required />
+
+        <label for="account-display-name">Display Name</label>
+        <input id="account-display-name" name="displayName" type="text"
+               autocomplete="nickname" maxlength="64" />
+
+        <label for="account-email">Email</label>
+        <input id="account-email" name="email" type="email"
+               autocomplete="email" maxlength="255" />
+
+        <label class="account-form__admin" for="account-is-admin">
+            <input id="account-is-admin" name="isAdmin" type="checkbox" />
+            <span>Administrator</span>
+        </label>
+        <p id="account-admin-hint" class="hint"></p>
+
+        <div class="group-actions">
+            <button id="account-save" type="submit">Save</button>
+            <button id="account-reset" type="button" class="button--secondary">
+                Reset
+            </button>
+            <button
+                id="change-password-button"
+                type="button"
+                class="button--secondary account-form__password-button"
+            >
+                Change Password
+            </button>
+        </div>
+        <p id="account-status" class="status" role="status" aria-live="polite"></p>
+    </form>
+
+    <dialog id="change-password-dialog" aria-labelledby="change-password-title">
+        <h2 id="change-password-title" class="section-title">Change password</h2>
+        <form id="change-password-form" class="lookup" novalidate>
+            <label for="change-password-current">Current password</label>
+            <input id="change-password-current" name="currentPassword"
+                   type="password" autocomplete="current-password" required />
+
+            <label for="change-password-new">New password</label>
+            <input id="change-password-new" name="newPassword" type="password"
+                   autocomplete="new-password" minlength="12" maxlength="128" required />
+
+            <label for="change-password-confirm">Confirm new password</label>
+            <input id="change-password-confirm" name="confirmPassword"
+                   type="password" autocomplete="new-password" minlength="12"
+                   maxlength="128" required />
+
+            <p id="change-password-status" class="status" role="status"
+               aria-live="polite"></p>
+            <div class="group-actions">
+                <button id="change-password-submit" type="submit">Change Password</button>
+                <button id="change-password-cancel" type="button"
+                        class="button--secondary">Cancel</button>
+            </div>
+        </form>
+    </dialog>
+</div>
+{{end}}

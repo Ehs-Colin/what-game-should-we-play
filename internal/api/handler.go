@@ -18,6 +18,9 @@ type AuthService interface {
 	Logout(ctx context.Context, token string) error
 	ResolveSession(ctx context.Context, token string) (auth.Principal, error)
 	CreateRealAccount(ctx context.Context, current auth.Principal, defaultPassword, username, password string) (auth.LoginResult, error)
+	GetAccount(ctx context.Context, principal auth.Principal) (auth.Account, error)
+	UpdateAccount(ctx context.Context, principal auth.Principal, update auth.AccountUpdate) (auth.Account, error)
+	ChangePassword(ctx context.Context, principal auth.Principal, currentToken, currentPassword, newPassword string) error
 }
 
 type Handler struct {

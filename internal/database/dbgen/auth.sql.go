@@ -22,6 +22,21 @@ func (q *Queries) CountAppUsers(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countOtherActiveAdmins = `-- name: CountOtherActiveAdmins :one
+SELECT COUNT(*)
+FROM app_users
+WHERE is_admin = TRUE
+  AND disabled_at IS NULL
+  AND id <> $1
+`
+
+func (q *Queries) CountOtherActiveAdmins(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOtherActiveAdmins, id)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countRealAppUsers = `-- name: CountRealAppUsers :one
 SELECT COUNT(*) FROM app_users WHERE is_default = FALSE
 `
@@ -75,8 +90,11 @@ func (q *Queries) CreateAppSession(ctx context.Context, arg CreateAppSessionPara
 const createAppUser = `-- name: CreateAppUser :one
 INSERT INTO app_users (
     username,
+    display_name,
+    email,
     password_hash,
     is_default,
+    is_admin,
     created_at,
     updated_at
 ) VALUES (
@@ -84,23 +102,32 @@ INSERT INTO app_users (
     $2,
     $3,
     $4,
-    $4
+    $5,
+    $6,
+    $7,
+    $7
 )
-RETURNING id, username, password_hash, is_default, disabled_at, last_login_at, created_at, updated_at
+RETURNING id, username, password_hash, is_default, disabled_at, last_login_at, created_at, updated_at, display_name, email, is_admin
 `
 
 type CreateAppUserParams struct {
-	Username     string    `json:"username"`
-	PasswordHash string    `json:"password_hash"`
-	IsDefault    bool      `json:"is_default"`
-	Now          time.Time `json:"now"`
+	Username     string         `json:"username"`
+	DisplayName  sql.NullString `json:"display_name"`
+	Email        sql.NullString `json:"email"`
+	PasswordHash string         `json:"password_hash"`
+	IsDefault    bool           `json:"is_default"`
+	IsAdmin      bool           `json:"is_admin"`
+	Now          time.Time      `json:"now"`
 }
 
 func (q *Queries) CreateAppUser(ctx context.Context, arg CreateAppUserParams) (AppUser, error) {
 	row := q.db.QueryRowContext(ctx, createAppUser,
 		arg.Username,
+		arg.DisplayName,
+		arg.Email,
 		arg.PasswordHash,
 		arg.IsDefault,
+		arg.IsAdmin,
 		arg.Now,
 	)
 	var i AppUser
@@ -113,6 +140,9 @@ func (q *Queries) CreateAppUser(ctx context.Context, arg CreateAppUserParams) (A
 		&i.LastLoginAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.Email,
+		&i.IsAdmin,
 	)
 	return i, err
 }
@@ -126,13 +156,35 @@ func (q *Queries) DeleteAppSession(ctx context.Context, tokenHash []byte) error 
 	return err
 }
 
-const deleteAppSessionsForUser = `-- name: DeleteAppSessionsForUser :exec
+const deleteAppSessionsForUser = `-- name: DeleteAppSessionsForUser :execrows
 DELETE FROM app_sessions WHERE user_id = $1
 `
 
-func (q *Queries) DeleteAppSessionsForUser(ctx context.Context, userID int64) error {
-	_, err := q.db.ExecContext(ctx, deleteAppSessionsForUser, userID)
-	return err
+func (q *Queries) DeleteAppSessionsForUser(ctx context.Context, userID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAppSessionsForUser, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteAppSessionsForUserExcept = `-- name: DeleteAppSessionsForUserExcept :execrows
+DELETE FROM app_sessions
+WHERE user_id = $1
+  AND token_hash <> $2
+`
+
+type DeleteAppSessionsForUserExceptParams struct {
+	UserID    int64  `json:"user_id"`
+	TokenHash []byte `json:"token_hash"`
+}
+
+func (q *Queries) DeleteAppSessionsForUserExcept(ctx context.Context, arg DeleteAppSessionsForUserExceptParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAppSessionsForUserExcept, arg.UserID, arg.TokenHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteExpiredAppSessions = `-- name: DeleteExpiredAppSessions :exec
@@ -177,7 +229,10 @@ SELECT
     s.last_seen_at,
     s.expires_at,
     u.username,
+    u.display_name,
+    u.email,
     u.is_default,
+    u.is_admin,
     u.disabled_at
 FROM app_sessions s
 JOIN app_users u ON u.id = s.user_id
@@ -186,15 +241,18 @@ LIMIT 1
 `
 
 type GetAppSessionRow struct {
-	TokenHash  []byte       `json:"token_hash"`
-	UserID     int64        `json:"user_id"`
-	CsrfToken  string       `json:"csrf_token"`
-	CreatedAt  time.Time    `json:"created_at"`
-	LastSeenAt time.Time    `json:"last_seen_at"`
-	ExpiresAt  time.Time    `json:"expires_at"`
-	Username   string       `json:"username"`
-	IsDefault  bool         `json:"is_default"`
-	DisabledAt sql.NullTime `json:"disabled_at"`
+	TokenHash   []byte         `json:"token_hash"`
+	UserID      int64          `json:"user_id"`
+	CsrfToken   string         `json:"csrf_token"`
+	CreatedAt   time.Time      `json:"created_at"`
+	LastSeenAt  time.Time      `json:"last_seen_at"`
+	ExpiresAt   time.Time      `json:"expires_at"`
+	Username    string         `json:"username"`
+	DisplayName sql.NullString `json:"display_name"`
+	Email       sql.NullString `json:"email"`
+	IsDefault   bool           `json:"is_default"`
+	IsAdmin     bool           `json:"is_admin"`
+	DisabledAt  sql.NullTime   `json:"disabled_at"`
 }
 
 func (q *Queries) GetAppSession(ctx context.Context, tokenHash []byte) (GetAppSessionRow, error) {
@@ -208,14 +266,17 @@ func (q *Queries) GetAppSession(ctx context.Context, tokenHash []byte) (GetAppSe
 		&i.LastSeenAt,
 		&i.ExpiresAt,
 		&i.Username,
+		&i.DisplayName,
+		&i.Email,
 		&i.IsDefault,
+		&i.IsAdmin,
 		&i.DisabledAt,
 	)
 	return i, err
 }
 
 const getAppUserByID = `-- name: GetAppUserByID :one
-SELECT id, username, password_hash, is_default, disabled_at, last_login_at, created_at, updated_at FROM app_users WHERE id = $1 LIMIT 1
+SELECT id, username, password_hash, is_default, disabled_at, last_login_at, created_at, updated_at, display_name, email, is_admin FROM app_users WHERE id = $1 LIMIT 1
 `
 
 func (q *Queries) GetAppUserByID(ctx context.Context, id int64) (AppUser, error) {
@@ -230,12 +291,38 @@ func (q *Queries) GetAppUserByID(ctx context.Context, id int64) (AppUser, error)
 		&i.LastLoginAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.Email,
+		&i.IsAdmin,
+	)
+	return i, err
+}
+
+const getAppUserByIDForUpdate = `-- name: GetAppUserByIDForUpdate :one
+SELECT id, username, password_hash, is_default, disabled_at, last_login_at, created_at, updated_at, display_name, email, is_admin FROM app_users WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) GetAppUserByIDForUpdate(ctx context.Context, id int64) (AppUser, error) {
+	row := q.db.QueryRowContext(ctx, getAppUserByIDForUpdate, id)
+	var i AppUser
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.PasswordHash,
+		&i.IsDefault,
+		&i.DisabledAt,
+		&i.LastLoginAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.Email,
+		&i.IsAdmin,
 	)
 	return i, err
 }
 
 const getAppUserByUsername = `-- name: GetAppUserByUsername :one
-SELECT id, username, password_hash, is_default, disabled_at, last_login_at, created_at, updated_at FROM app_users
+SELECT id, username, password_hash, is_default, disabled_at, last_login_at, created_at, updated_at, display_name, email, is_admin FROM app_users
 WHERE lower(username) = lower($1)
 LIMIT 1
 `
@@ -252,12 +339,15 @@ func (q *Queries) GetAppUserByUsername(ctx context.Context, username string) (Ap
 		&i.LastLoginAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.Email,
+		&i.IsAdmin,
 	)
 	return i, err
 }
 
 const getDefaultAppUserForUpdate = `-- name: GetDefaultAppUserForUpdate :one
-SELECT id, username, password_hash, is_default, disabled_at, last_login_at, created_at, updated_at FROM app_users
+SELECT id, username, password_hash, is_default, disabled_at, last_login_at, created_at, updated_at, display_name, email, is_admin FROM app_users
 WHERE is_default = TRUE
 FOR UPDATE
 `
@@ -274,6 +364,9 @@ func (q *Queries) GetDefaultAppUserForUpdate(ctx context.Context) (AppUser, erro
 		&i.LastLoginAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.Email,
+		&i.IsAdmin,
 	)
 	return i, err
 }
@@ -308,4 +401,68 @@ type TouchAppUserLoginParams struct {
 func (q *Queries) TouchAppUserLogin(ctx context.Context, arg TouchAppUserLoginParams) error {
 	_, err := q.db.ExecContext(ctx, touchAppUserLogin, arg.Now, arg.ID)
 	return err
+}
+
+const updateAppUserPassword = `-- name: UpdateAppUserPassword :exec
+UPDATE app_users SET
+    password_hash = $1,
+    updated_at = $2
+WHERE id = $3
+`
+
+type UpdateAppUserPasswordParams struct {
+	PasswordHash string    `json:"password_hash"`
+	Now          time.Time `json:"now"`
+	ID           int64     `json:"id"`
+}
+
+func (q *Queries) UpdateAppUserPassword(ctx context.Context, arg UpdateAppUserPasswordParams) error {
+	_, err := q.db.ExecContext(ctx, updateAppUserPassword, arg.PasswordHash, arg.Now, arg.ID)
+	return err
+}
+
+const updateAppUserProfile = `-- name: UpdateAppUserProfile :one
+UPDATE app_users SET
+    username = $1,
+    display_name = $2,
+    email = $3,
+    is_admin = $4,
+    updated_at = $5
+WHERE id = $6
+RETURNING id, username, password_hash, is_default, disabled_at, last_login_at, created_at, updated_at, display_name, email, is_admin
+`
+
+type UpdateAppUserProfileParams struct {
+	Username    string         `json:"username"`
+	DisplayName sql.NullString `json:"display_name"`
+	Email       sql.NullString `json:"email"`
+	IsAdmin     bool           `json:"is_admin"`
+	Now         time.Time      `json:"now"`
+	ID          int64          `json:"id"`
+}
+
+func (q *Queries) UpdateAppUserProfile(ctx context.Context, arg UpdateAppUserProfileParams) (AppUser, error) {
+	row := q.db.QueryRowContext(ctx, updateAppUserProfile,
+		arg.Username,
+		arg.DisplayName,
+		arg.Email,
+		arg.IsAdmin,
+		arg.Now,
+		arg.ID,
+	)
+	var i AppUser
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.PasswordHash,
+		&i.IsDefault,
+		&i.DisabledAt,
+		&i.LastLoginAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.Email,
+		&i.IsAdmin,
+	)
+	return i, err
 }

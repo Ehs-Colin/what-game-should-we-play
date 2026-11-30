@@ -52,11 +52,19 @@ empty database, the server creates a default account from
 `DEFAULT_ADMIN_USERNAME` and `DEFAULT_ADMIN_PASSWORD`. If no accounts exist and
 either variable is missing, startup fails.
 
-Sign in with the default account, then create the real account when prompted.
-Creating it disables the default account, deletes its sessions, and signs you
-in as the real account. After that the environment variables are ignored;
-changing them does not reset the account. There is exactly one real account and
-no password recovery, so keep the real password safe.
+Sign in with the default account, then create the first real account when
+prompted. Creating it disables the default account, deletes its sessions, and
+signs you in as the real account. After that the environment variables are
+ignored; changing them does not reset the account. The database supports
+multiple real accounts, but user management and password recovery are not
+provided, so keep the real password safe.
+
+The signed-in header has an account menu. **User Settings** at `/account` lets
+you update your username, display name, email, and administrator status, with
+explicit Save and Reset actions. The page also has a Change Password dialog
+that verifies the current password and revokes other sessions. A display name,
+when set, replaces the username in the header. Administrator status is stored
+and editable but does not currently restrict access to the Admin Panel.
 
 ## Behind a reverse proxy
 

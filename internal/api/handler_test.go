@@ -85,6 +85,18 @@ func (stubAuthService) CreateRealAccount(
 	return auth.LoginResult{}, auth.ErrAccountCreationRequired
 }
 
+func (stubAuthService) GetAccount(context.Context, auth.Principal) (auth.Account, error) {
+	return auth.Account{}, auth.ErrAccountCreationRequired
+}
+
+func (stubAuthService) UpdateAccount(context.Context, auth.Principal, auth.AccountUpdate) (auth.Account, error) {
+	return auth.Account{}, auth.ErrAccountCreationRequired
+}
+
+func (stubAuthService) ChangePassword(context.Context, auth.Principal, string, string, string) error {
+	return auth.ErrAccountCreationRequired
+}
+
 func (f fakeResolver) ResolveVanityURL(_ context.Context, vanityUrl string) (*steamapi.VanityUrl, error) {
 	if f.calls != nil {
 		(*f.calls)++

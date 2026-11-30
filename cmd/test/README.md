@@ -44,6 +44,12 @@ TEST_USER_PASSWORD=test-password-123
 passed, no user is created and the default account must create one through the
 UI. Creating a user requires `jq`.
 
+When `testuser` is created, the environment also inserts a second administrator:
+`otheradmin` (`Other Admin`, `otheradmin@example.com`). This fixture exists to
+enable `testuser`'s Administrator setting and provide an address for duplicate
+email checks. It uses the application's dummy password hash and is not intended
+for interactive login.
+
 ## Configuration
 
 | Variable                     | Default                               | Purpose                                                                                                                              |

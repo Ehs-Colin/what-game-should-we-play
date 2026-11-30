@@ -79,6 +79,9 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 	dynamicMux.HandleFunc("POST /api/auth/logout", apiHandler.Logout)
 	dynamicMux.HandleFunc("GET /api/auth/session", apiHandler.Session)
 	dynamicMux.HandleFunc("POST /api/auth/account", apiHandler.CreateAccount)
+	dynamicMux.HandleFunc("GET /api/account", apiHandler.GetAccount)
+	dynamicMux.HandleFunc("PATCH /api/account", apiHandler.UpdateAccount)
+	dynamicMux.HandleFunc("POST /api/account/password", apiHandler.ChangePassword)
 
 	dynamicMux.HandleFunc("GET /api/dashboard", apiHandler.GetDashboard)
 	dynamicMux.HandleFunc("POST /api/steamuser", apiHandler.InsertSteamUser)

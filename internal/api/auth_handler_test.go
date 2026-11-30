@@ -67,6 +67,9 @@ func newAuthHandlerEnv(t *testing.T) *authHandlerEnv {
 	mux.HandleFunc("POST /api/auth/logout", handler.Logout)
 	mux.HandleFunc("GET /api/auth/session", handler.Session)
 	mux.HandleFunc("POST /api/auth/account", env.withPrincipal(handler.CreateAccount))
+	mux.HandleFunc("GET /api/account", env.withPrincipal(handler.GetAccount))
+	mux.HandleFunc("PATCH /api/account", env.withPrincipal(handler.UpdateAccount))
+	mux.HandleFunc("POST /api/account/password", env.withPrincipal(handler.ChangePassword))
 	env.mux = mux
 	return env
 }
@@ -139,9 +142,12 @@ func (env *authHandlerEnv) createUserDirect(
 		t.Fatalf("hash password: %v", err)
 	}
 	user, err := env.queries.CreateAppUser(context.Background(), dbgen.CreateAppUserParams{
+		DisplayName:  sql.NullString{},
+		Email:        sql.NullString{},
 		Username:     username,
 		PasswordHash: passwordHash,
 		IsDefault:    isDefault,
+		IsAdmin:      true,
 		Now:          time.Now(),
 	})
 	if err != nil {
@@ -262,6 +268,9 @@ func principalFromLogin(body authLoginResponse) auth.Principal {
 	return auth.Principal{
 		UserID:            body.User.ID,
 		Username:          body.User.Username,
+		DisplayName:       body.User.DisplayName,
+		Email:             body.User.Email,
+		IsAdmin:           body.User.IsAdmin,
 		IsDefault:         body.User.IsDefault,
 		MustCreateAccount: body.MustCreateAccount,
 		CSRFToken:         body.CSRFToken,
@@ -329,6 +338,9 @@ func TestAuthLoginSuccess(t *testing.T) {
 	}
 	if !body.User.IsDefault || !body.MustCreateAccount {
 		t.Fatalf("mustCreateAccount = %v, isDefault = %v; want both true", body.MustCreateAccount, body.User.IsDefault)
+	}
+	if !body.User.IsAdmin || body.User.DisplayName != nil || body.User.Email != nil {
+		t.Fatalf("profile fields = %+v, want admin with no optional profile values", body.User)
 	}
 	if body.CSRFToken == "" {
 		t.Fatal("login returned an empty CSRF token")
@@ -492,8 +504,35 @@ func TestAuthSessionAuthenticated(t *testing.T) {
 	if !body.MustCreateAccount {
 		t.Fatal("mustCreateAccount = false, want true")
 	}
+	if !body.User.IsAdmin || body.User.DisplayName != nil || body.User.Email != nil {
+		t.Fatalf("session profile fields = %+v, want admin with no optional profile values", body.User)
+	}
 	if strings.Contains(recorder.Body.String(), cookie.Value) {
 		t.Fatalf("session response leaked the raw session token: %s", recorder.Body.String())
+	}
+}
+
+func TestAuthResponsesIncludeProfileFields(t *testing.T) {
+	env := newAuthHandlerEnv(t)
+	createAccountUserDirect(t, env, "profile-user", "profile@example.com", true)
+	if _, err := env.db.Exec(
+		`UPDATE app_users SET display_name = $1 WHERE username = $2`,
+		"Profile User",
+		"profile-user",
+	); err != nil {
+		t.Fatalf("set profile display name: %v", err)
+	}
+
+	cookie, loginBody := env.login(t, "profile-user", "account-test-password-123")
+	if loginBody.User.DisplayName == nil || *loginBody.User.DisplayName != "Profile User" ||
+		loginBody.User.Email == nil || *loginBody.User.Email != "profile@example.com" || !loginBody.User.IsAdmin {
+		t.Fatalf("login profile = %+v", loginBody.User)
+	}
+	sessionRecorder := env.do(t, http.MethodGet, "/api/auth/session", "", cookie)
+	sessionBody := decodeSessionResponse(t, sessionRecorder)
+	if sessionBody.User.DisplayName == nil || *sessionBody.User.DisplayName != "Profile User" ||
+		sessionBody.User.Email == nil || *sessionBody.User.Email != "profile@example.com" || !sessionBody.User.IsAdmin {
+		t.Fatalf("session profile = %+v", sessionBody.User)
 	}
 }
 
@@ -526,6 +565,9 @@ func TestAuthCreateAccount(t *testing.T) {
 	}
 	if body.MustCreateAccount {
 		t.Fatal("mustCreateAccount = true for the real account")
+	}
+	if !body.User.IsAdmin || body.User.DisplayName != nil || body.User.Email != nil {
+		t.Fatalf("created account profile fields = %+v, want admin with no optional profile values", body.User)
 	}
 	if body.CSRFToken == "" {
 		t.Fatal("account creation returned an empty CSRF token")
