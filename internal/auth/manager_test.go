@@ -81,9 +81,12 @@ func (env *managerEnv) createUser(t *testing.T, username, password string, isDef
 		t.Fatalf("hash password: %v", err)
 	}
 	user, err := env.queries.CreateAppUser(context.Background(), dbgen.CreateAppUserParams{
+		DisplayName:  sql.NullString{},
+		Email:        sql.NullString{},
 		Username:     username,
 		PasswordHash: passwordHash,
 		IsDefault:    isDefault,
+		IsAdmin:      true,
 		Now:          env.clock.Now().UTC(),
 	})
 	if err != nil {
@@ -157,6 +160,9 @@ func TestEnsureDefaultUserCreatesDefaultAccount(t *testing.T) {
 	}
 	if !user.IsDefault {
 		t.Fatal("created user is not marked as the default account")
+	}
+	if !user.IsAdmin {
+		t.Fatal("created default account is not an administrator")
 	}
 	if user.DisabledAt.Valid {
 		t.Fatal("created default account is disabled")
@@ -284,8 +290,15 @@ func TestLoginDefaultAccount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve session: %v", err)
 	}
-	if principal != result.Principal {
-		t.Fatalf("resolved principal = %+v, want %+v", principal, result.Principal)
+	if principal.UserID != result.Principal.UserID ||
+		principal.Username != result.Principal.Username ||
+		principal.DisplayName != nil ||
+		principal.Email != nil ||
+		principal.IsAdmin != result.Principal.IsAdmin ||
+		principal.IsDefault != result.Principal.IsDefault ||
+		principal.MustCreateAccount != result.Principal.MustCreateAccount ||
+		principal.CSRFToken != result.Principal.CSRFToken {
+		t.Fatalf("resolved principal = %+v, want profile and session values from %+v", principal, result.Principal)
 	}
 
 	user, err := env.queries.GetAppUserByUsername(context.Background(), managerTestDefaultUsername)
@@ -304,6 +317,94 @@ func TestLoginIsCaseInsensitive(t *testing.T) {
 	result := env.login(t, "ADMIN", managerTestDefaultPassword)
 	if result.Principal.Username != managerTestDefaultUsername {
 		t.Fatalf("username = %q, want %q", result.Principal.Username, managerTestDefaultUsername)
+	}
+}
+
+func TestResolveSessionIncludesUserProfile(t *testing.T) {
+	env := newManagerEnv(t)
+	passwordHash, err := HashPassword(managerTestRealPassword)
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	displayName := "Test Player"
+	email := "player@example.com"
+	_, err = env.queries.CreateAppUser(context.Background(), dbgen.CreateAppUserParams{
+		Username:     managerTestRealUsername,
+		DisplayName:  sql.NullString{String: displayName, Valid: true},
+		Email:        sql.NullString{String: email, Valid: true},
+		PasswordHash: passwordHash,
+		IsDefault:    false,
+		IsAdmin:      true,
+		Now:          env.clock.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("create profile account: %v", err)
+	}
+
+	login := env.login(t, managerTestRealUsername, managerTestRealPassword)
+	if login.Principal.DisplayName == nil || *login.Principal.DisplayName != displayName {
+		t.Fatalf("login display name = %v, want %q", login.Principal.DisplayName, displayName)
+	}
+	if login.Principal.Email == nil || *login.Principal.Email != email {
+		t.Fatalf("login email = %v, want %q", login.Principal.Email, email)
+	}
+	if !login.Principal.IsAdmin {
+		t.Fatal("login principal is not an administrator")
+	}
+
+	principal, err := env.manager.ResolveSession(context.Background(), login.Token)
+	if err != nil {
+		t.Fatalf("resolve session: %v", err)
+	}
+	if principal.DisplayName == nil || *principal.DisplayName != displayName {
+		t.Fatalf("resolved display name = %v, want %q", principal.DisplayName, displayName)
+	}
+	if principal.Email == nil || *principal.Email != email {
+		t.Fatalf("resolved email = %v, want %q", principal.Email, email)
+	}
+	if !principal.IsAdmin {
+		t.Fatal("resolved principal is not an administrator")
+	}
+}
+
+func TestAppUserProfileMigrationSupportsMultipleUsersAndUniqueEmails(t *testing.T) {
+	env := newManagerEnv(t)
+	passwordHash, err := HashPassword(managerTestRealPassword)
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+
+	create := func(username, email string) {
+		t.Helper()
+		_, err := env.queries.CreateAppUser(context.Background(), dbgen.CreateAppUserParams{
+			Username:     username,
+			DisplayName:  sql.NullString{},
+			Email:        sql.NullString{String: email, Valid: true},
+			PasswordHash: passwordHash,
+			IsDefault:    false,
+			IsAdmin:      true,
+			Now:          env.clock.Now().UTC(),
+		})
+		if err != nil {
+			t.Fatalf("create account %q: %v", username, err)
+		}
+	}
+
+	create("player-one", "one@example.com")
+	create("player-two", "two@example.com")
+
+	_, err = env.queries.CreateAppUser(context.Background(), dbgen.CreateAppUserParams{
+		Username:     "player-three",
+		DisplayName:  sql.NullString{},
+		Email:        sql.NullString{String: "ONE@example.com", Valid: true},
+		PasswordHash: passwordHash,
+		IsDefault:    false,
+		IsAdmin:      true,
+		Now:          env.clock.Now().UTC(),
+	})
+	var postgresError interface{ SQLState() string }
+	if !errors.As(err, &postgresError) || postgresError.SQLState() != "23505" {
+		t.Fatalf("duplicate case-insensitive email error = %v, want unique violation", err)
 	}
 }
 
@@ -472,6 +573,9 @@ func TestCreateRealAccount(t *testing.T) {
 	if result.Principal.IsDefault || result.Principal.MustCreateAccount {
 		t.Fatalf("principal = %+v, want a real account that is ready to use", result.Principal)
 	}
+	if !result.Principal.IsAdmin {
+		t.Fatal("first real account is not an administrator")
+	}
 	if result.Token == "" || result.Principal.CSRFToken == "" {
 		t.Fatal("account creation returned an empty session or CSRF token")
 	}
@@ -497,8 +601,15 @@ func TestCreateRealAccount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve real session: %v", err)
 	}
-	if principal != result.Principal {
-		t.Fatalf("resolved principal = %+v, want %+v", principal, result.Principal)
+	if principal.UserID != result.Principal.UserID ||
+		principal.Username != result.Principal.Username ||
+		principal.DisplayName != nil ||
+		principal.Email != nil ||
+		principal.IsAdmin != result.Principal.IsAdmin ||
+		principal.IsDefault != result.Principal.IsDefault ||
+		principal.MustCreateAccount != result.Principal.MustCreateAccount ||
+		principal.CSRFToken != result.Principal.CSRFToken {
+		t.Fatalf("resolved principal = %+v, want profile and session values from %+v", principal, result.Principal)
 	}
 
 	if _, err := env.manager.Login(context.Background(), managerTestDefaultUsername, managerTestDefaultPassword); !errors.Is(err, ErrInvalidCredentials) {
@@ -694,5 +805,260 @@ func TestPruneExpiredSessions(t *testing.T) {
 		if env.sessionExists(t, token) {
 			t.Fatalf("expired session %q was not pruned", token)
 		}
+	}
+}
+
+func createRealAccountForManagerTest(t *testing.T, env *managerEnv) LoginResult {
+	t.Helper()
+	env.ensureDefault(t)
+	defaultLogin := env.login(t, managerTestDefaultUsername, managerTestDefaultPassword)
+	result, err := env.manager.CreateRealAccount(
+		context.Background(),
+		defaultLogin.Principal,
+		managerTestDefaultPassword,
+		managerTestRealUsername,
+		managerTestRealPassword,
+	)
+	if err != nil {
+		t.Fatalf("create real account: %v", err)
+	}
+	return result
+}
+
+func TestGetAccountCanEditAdminRequiresOtherActiveAdmin(t *testing.T) {
+	env := newManagerEnv(t)
+	realLogin := createRealAccountForManagerTest(t, env)
+
+	account, err := env.manager.GetAccount(context.Background(), realLogin.Principal)
+	if err != nil {
+		t.Fatalf("get account: %v", err)
+	}
+	if account.CanEditAdmin {
+		t.Fatal("sole administrator can edit the administrator flag")
+	}
+
+	env.createUser(t, "other-admin", "another-admin-password-123", false)
+	account, err = env.manager.GetAccount(context.Background(), realLogin.Principal)
+	if err != nil {
+		t.Fatalf("get account with another administrator: %v", err)
+	}
+	if !account.CanEditAdmin {
+		t.Fatal("administrator with another active administrator cannot edit the flag")
+	}
+}
+
+func TestUpdateAccountNormalizesFieldsAndAllowsSafeDemotion(t *testing.T) {
+	env := newManagerEnv(t)
+	realLogin := createRealAccountForManagerTest(t, env)
+	env.createUser(t, "other-admin", "another-admin-password-123", false)
+
+	account, err := env.manager.UpdateAccount(context.Background(), realLogin.Principal, AccountUpdate{
+		Username:    " player-renamed ",
+		DisplayName: "  Test Player  ",
+		Email:       "  player@example.com ",
+		IsAdmin:     false,
+	})
+	if err != nil {
+		t.Fatalf("update account: %v", err)
+	}
+	if account.Username != "player-renamed" || account.DisplayName == nil || *account.DisplayName != "Test Player" ||
+		account.Email == nil || *account.Email != "player@example.com" {
+		t.Fatalf("updated account fields = %+v", account)
+	}
+	if account.IsAdmin || account.CanEditAdmin {
+		t.Fatalf("demoted account = %+v, want isAdmin and canEditAdmin false", account)
+	}
+
+	account, err = env.manager.UpdateAccount(context.Background(), realLogin.Principal, AccountUpdate{
+		Username:    "player-renamed",
+		DisplayName: "  ",
+		Email:       "",
+		IsAdmin:     false,
+	})
+	if err != nil {
+		t.Fatalf("clear optional profile fields: %v", err)
+	}
+	if account.DisplayName != nil || account.Email != nil {
+		t.Fatalf("blank optional fields were not cleared: %+v", account)
+	}
+}
+
+func TestUpdateAccountRejectsLastAdminDemotion(t *testing.T) {
+	env := newManagerEnv(t)
+	realLogin := createRealAccountForManagerTest(t, env)
+
+	_, err := env.manager.UpdateAccount(context.Background(), realLogin.Principal, AccountUpdate{
+		Username: managerTestRealUsername,
+		IsAdmin:  false,
+	})
+	if !errors.Is(err, ErrLastAdmin) {
+		t.Fatalf("error = %v, want ErrLastAdmin", err)
+	}
+}
+
+func TestUpdateAccountRejectsNonAdminPromotionButAllowsProfileSave(t *testing.T) {
+	env := newManagerEnv(t)
+	env.ensureDefault(t)
+	passwordHash, err := HashPassword(managerTestRealPassword)
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	_, err = env.queries.CreateAppUser(context.Background(), dbgen.CreateAppUserParams{
+		Username:     managerTestRealUsername,
+		DisplayName:  sql.NullString{},
+		Email:        sql.NullString{},
+		PasswordHash: passwordHash,
+		IsDefault:    false,
+		IsAdmin:      false,
+		Now:          env.clock.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("create non-admin user: %v", err)
+	}
+	login := env.login(t, managerTestRealUsername, managerTestRealPassword)
+
+	if _, err := env.manager.UpdateAccount(context.Background(), login.Principal, AccountUpdate{
+		Username: "player-updated",
+		IsAdmin:  true,
+	}); !errors.Is(err, ErrAdminChangeNotAllowed) {
+		t.Fatalf("promotion error = %v, want ErrAdminChangeNotAllowed", err)
+	}
+	account, err := env.manager.UpdateAccount(context.Background(), login.Principal, AccountUpdate{
+		Username:    "player-updated",
+		DisplayName: "Saved",
+		IsAdmin:     false,
+	})
+	if err != nil {
+		t.Fatalf("save profile without promotion: %v", err)
+	}
+	if account.Username != "player-updated" || account.DisplayName == nil || *account.DisplayName != "Saved" || account.IsAdmin {
+		t.Fatalf("saved non-admin account = %+v", account)
+	}
+}
+
+func TestNormalizeDisplayNameAndEmail(t *testing.T) {
+	displayName, err := normalizeDisplayName("  Player 名  ")
+	if err != nil || !displayName.Valid || displayName.String != "Player 名" {
+		t.Fatalf("normalized display name = %+v, error = %v", displayName, err)
+	}
+	if blank, err := normalizeDisplayName(" \t "); err != nil || blank.Valid {
+		t.Fatalf("blank display name = %+v, error = %v; want NULL", blank, err)
+	}
+	if _, err := normalizeDisplayName(strings.Repeat("名", 65)); !errors.Is(err, ErrInvalidDisplayName) {
+		t.Fatalf("over-long display name error = %v, want ErrInvalidDisplayName", err)
+	}
+
+	email, err := normalizeEmail("  user@example.com ")
+	if err != nil || !email.Valid || email.String != "user@example.com" {
+		t.Fatalf("normalized email = %+v, error = %v", email, err)
+	}
+	if blank, err := normalizeEmail(" "); err != nil || blank.Valid {
+		t.Fatalf("blank email = %+v, error = %v; want NULL", blank, err)
+	}
+	for _, invalid := range []string{"not-an-email", "Name <user@example.com>", strings.Repeat("a", 250) + "@b.com"} {
+		if _, err := normalizeEmail(invalid); !errors.Is(err, ErrInvalidEmail) {
+			t.Errorf("normalizeEmail(%q) error = %v, want ErrInvalidEmail", invalid, err)
+		}
+	}
+}
+
+func TestUpdateAccountMapsDuplicateUsernameAndEmail(t *testing.T) {
+	env := newManagerEnv(t)
+	realLogin := createRealAccountForManagerTest(t, env)
+	passwordHash, err := HashPassword("other-admin-password-123")
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	_, err = env.queries.CreateAppUser(context.Background(), dbgen.CreateAppUserParams{
+		Username:     "other-admin",
+		DisplayName:  sql.NullString{},
+		Email:        sql.NullString{String: "other@example.com", Valid: true},
+		PasswordHash: passwordHash,
+		IsDefault:    false,
+		IsAdmin:      true,
+		Now:          env.clock.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("create other account: %v", err)
+	}
+
+	_, err = env.manager.UpdateAccount(context.Background(), realLogin.Principal, AccountUpdate{
+		Username: "OTHER-ADMIN",
+		IsAdmin:  true,
+	})
+	if !errors.Is(err, ErrUsernameTaken) {
+		t.Fatalf("duplicate username error = %v, want ErrUsernameTaken", err)
+	}
+	_, err = env.manager.UpdateAccount(context.Background(), realLogin.Principal, AccountUpdate{
+		Username: managerTestRealUsername,
+		Email:    "OTHER@example.com",
+		IsAdmin:  true,
+	})
+	if !errors.Is(err, ErrEmailTaken) {
+		t.Fatalf("duplicate email error = %v, want ErrEmailTaken", err)
+	}
+}
+
+func TestChangePasswordKeepsCurrentSessionAndRevokesOthers(t *testing.T) {
+	env := newManagerEnv(t)
+	firstLogin := createRealAccountForManagerTest(t, env)
+	secondLogin := env.login(t, managerTestRealUsername, managerTestRealPassword)
+	const newPassword = "new-password-789"
+
+	if err := env.manager.ChangePassword(
+		context.Background(),
+		firstLogin.Principal,
+		firstLogin.Token,
+		managerTestRealPassword,
+		newPassword,
+	); err != nil {
+		t.Fatalf("change password: %v", err)
+	}
+	if _, err := env.manager.ResolveSession(context.Background(), firstLogin.Token); err != nil {
+		t.Fatalf("current session no longer resolves: %v", err)
+	}
+	if _, err := env.manager.ResolveSession(context.Background(), secondLogin.Token); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("other session error = %v, want ErrNoSession", err)
+	}
+	if env.sessionExists(t, secondLogin.Token) {
+		t.Fatal("other session was not revoked")
+	}
+	if _, err := env.manager.Login(context.Background(), managerTestRealUsername, managerTestRealPassword); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("old password login error = %v, want ErrInvalidCredentials", err)
+	}
+	if _, err := env.manager.Login(context.Background(), managerTestRealUsername, newPassword); err != nil {
+		t.Fatalf("new password login: %v", err)
+	}
+}
+
+func TestChangePasswordRejectsWrongCurrentPasswordAndClearsAllWithNoToken(t *testing.T) {
+	env := newManagerEnv(t)
+	login := createRealAccountForManagerTest(t, env)
+	otherLogin := env.login(t, managerTestRealUsername, managerTestRealPassword)
+
+	if err := env.manager.ChangePassword(
+		context.Background(),
+		login.Principal,
+		login.Token,
+		"wrong-password-123",
+		"new-password-789",
+	); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("wrong current password error = %v, want ErrInvalidCredentials", err)
+	}
+	if !env.sessionExists(t, otherLogin.Token) {
+		t.Fatal("wrong current password revoked a session")
+	}
+
+	if err := env.manager.ChangePassword(
+		context.Background(),
+		login.Principal,
+		"",
+		managerTestRealPassword,
+		"new-password-789",
+	); err != nil {
+		t.Fatalf("change password without a current token: %v", err)
+	}
+	if env.sessionExists(t, login.Token) || env.sessionExists(t, otherLogin.Token) {
+		t.Fatal("password change without a token did not delete all sessions")
 	}
 }

@@ -40,6 +40,19 @@ export function applyLoginResult(result) {
     authState.mustCreateAccount = Boolean(result?.mustCreateAccount);
 }
 
+export function applyAccount(account) {
+    if (!authState.user || !account) {
+        return;
+    }
+    authState.user = {
+        ...authState.user,
+        username: account.username,
+        displayName: account.displayName,
+        email: account.email,
+        isAdmin: account.isAdmin,
+    };
+}
+
 export function clearAuthState() {
     authState.authenticated = false;
     authState.user = null;

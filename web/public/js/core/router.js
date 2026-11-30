@@ -7,6 +7,7 @@ export const ROUTES = new Map([
     ["/import", "import"],
     ["/user", "user"],
     ["/group", "group"],
+    ["/account", "account"],
     ["/login", "login"],
     ["/create-account", "createAccount"],
 ]);
@@ -23,6 +24,7 @@ export const ROUTE_TITLES = {
     import: "Import Steam User",
     user: "Users",
     group: "Groups",
+    account: "User Settings",
     commonGames: "Find Common Games",
     login: "Sign in",
     createAccount: "Create Account",
@@ -34,7 +36,11 @@ export let currentHref = null;
 const viewSections = document.querySelectorAll("[data-view]");
 const navLinks = document.querySelectorAll(".site-nav a[data-route]");
 const siteNav = document.querySelector("#site-nav");
-const authUsername = document.querySelector("#auth-username");
+const authStatus = document.querySelector(".auth-status");
+const authDisplayName = document.querySelector("#auth-display-name");
+const authMenuButton = document.querySelector("#auth-menu-button");
+const authMenu = document.querySelector("#auth-menu");
+const authSettingsLink = document.querySelector("#auth-settings-link");
 const logoutButton = document.querySelector("#logout-button");
 
 const pageLifecycles = new Map();
@@ -44,20 +50,32 @@ export function registerPage(page, lifecycle) {
 }
 
 export function updateAuthChrome() {
+    setAuthMenuOpen(false);
     if (authState.authenticated && authState.user) {
-        authUsername.textContent = authState.mustCreateAccount
+        const label = authState.mustCreateAccount
             ? `${authState.user.username} · Setup required`
-            : authState.user.username;
+            : authState.user.displayName?.trim() || authState.user.username;
+        authDisplayName.textContent = label;
+        authMenuButton.hidden = false;
+        authSettingsLink.hidden = authState.mustCreateAccount;
     } else {
-        authUsername.textContent = "";
+        authDisplayName.textContent = "";
+        authMenuButton.hidden = true;
+        authSettingsLink.hidden = false;
     }
-    logoutButton.hidden = !authState.authenticated;
 
     const path = normalizePath(location.pathname);
     siteNav.hidden = path === "/login" || path === "/create-account";
 }
 
+export function setAuthMenuOpen(open) {
+    const isOpen = Boolean(open && authState.authenticated && authState.user);
+    authMenu.hidden = !isOpen;
+    authMenuButton.setAttribute("aria-expanded", String(isOpen));
+}
+
 export async function logout() {
+    setAuthMenuOpen(false);
     logoutButton.disabled = true;
     try {
         await apiFetch("/api/auth/logout", {
@@ -196,6 +214,24 @@ function handleRouteClick(event) {
 export function startRouter() {
     document.addEventListener("click", handleRouteClick);
     window.addEventListener("popstate", renderRoute);
+    authMenuButton.addEventListener("click", () => {
+        setAuthMenuOpen(authMenu.hidden);
+    });
+    document.addEventListener("click", (event) => {
+        if (!authStatus.contains(event.target)) {
+            setAuthMenuOpen(false);
+        }
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape" || authMenu.hidden) {
+            return;
+        }
+        if ([...document.querySelectorAll("dialog")].some((dialog) => dialog.open)) {
+            return;
+        }
+        setAuthMenuOpen(false);
+        authMenuButton.focus();
+    });
     logoutButton.addEventListener("click", () => {
         void logout();
     });

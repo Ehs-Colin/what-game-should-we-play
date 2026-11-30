@@ -88,6 +88,28 @@ test("applyLoginResult accepts a login response", () => {
     });
 });
 
+test("applyAccount merges profile fields into the current user", () => {
+    auth.applyLoginResult({
+        user: { id: 14, username: "before", displayName: null, email: null, isAdmin: true },
+        csrfToken: "csrf",
+    });
+
+    auth.applyAccount({
+        username: "after",
+        displayName: "After Name",
+        email: "after@example.com",
+        isAdmin: false,
+    });
+
+    assert.deepEqual(auth.authState.user, {
+        id: 14,
+        username: "after",
+        displayName: "After Name",
+        email: "after@example.com",
+        isAdmin: false,
+    });
+});
+
 test("applyLoginResult tolerates a missing body", () => {
     auth.applyLoginResult(null);
     assert.equal(auth.authState.authenticated, true);

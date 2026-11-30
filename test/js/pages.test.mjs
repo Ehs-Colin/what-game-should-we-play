@@ -3,14 +3,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { boot, flushMicrotasks } from "./dom.mjs";
+import { Response, boot, flushMicrotasks } from "./dom.mjs";
 
 const signedIn = {
     authenticated: true,
-    user: { id: 1, username: "testuser" },
+    user: { id: 1, username: "testuser", displayName: null, email: null, isAdmin: true },
     csrfToken: "csrf-token",
     mustCreateAccount: false,
 };
+
+const accountFixture = {
+    id: 1,
+    username: "testuser",
+    displayName: "Test User",
+    email: "test@example.com",
+    isAdmin: true,
+    isDefault: false,
+    canEditAdmin: true,
+};
+
+let changePasswordResponse = new Response(null, { status: 204 });
 
 const { harness, router } = await boot({
     route: "/",
@@ -22,6 +34,22 @@ const { harness, router } = await boot({
             importJobs: { running: 1, queued: 2 },
         });
         fetcher.route("/api/import-jobs", { importJobs: [] });
+        fetcher.route(/^\/api\/account$/, (_url, init) => {
+            if (init.method === "PATCH") {
+                const update = JSON.parse(init.body);
+                return {
+                    user: {
+                        ...accountFixture,
+                        ...update,
+                        displayName: update.displayName.trim() || null,
+                        email: update.email.trim() || null,
+                        canEditAdmin: update.isAdmin && accountFixture.canEditAdmin,
+                    },
+                };
+            }
+            return { user: { ...accountFixture } };
+        });
+        fetcher.route("/api/account/password", () => changePasswordResponse);
         fetcher.route("/api/steamusers/by-name", (url) => ({
             steamUser: {
                 steamId: "76561198000000001",
@@ -112,6 +140,253 @@ test("the shell has one section per route, hidden until the router shows it", ()
     }
     assert.equal(harness.shownViews.length, 1, "exactly one section is visible");
     assert.deepEqual(harness.shownViews, ["view-common-games"]);
+});
+
+test("the account lifecycle loads profile fields in order", async () => {
+    await visit("/account");
+    assert.deepEqual(harness.shownViews, ["view-account"]);
+    assert.equal(harness.byId("account-username").value, "testuser");
+    assert.equal(harness.byId("account-display-name").value, "Test User");
+    assert.equal(harness.byId("account-email").value, "test@example.com");
+    assert.equal(harness.byId("account-is-admin").checked, true);
+    assert.equal(harness.byId("account-is-admin").disabled, false);
+    assert.equal(harness.byId("account-admin-hint").textContent, "");
+    assert.equal(harness.byId("account-status").textContent, "");
+    assert.equal(harness.byId("account-form").getAttribute("aria-busy"), "false");
+    assert.equal(
+        harness.byId("change-password-button").parentNode,
+        harness.find("#account-form .group-actions"),
+        "Change Password shares the Save and Reset actions row",
+    );
+
+    const fieldOrder = harness.byId("account-form")
+        .descendants()
+        .filter((node) => node.id?.startsWith("account-") && node.localName === "input")
+        .map((node) => node.id);
+    assert.deepEqual(fieldOrder, [
+        "account-username",
+        "account-display-name",
+        "account-email",
+        "account-is-admin",
+    ]);
+});
+
+test("the account form saves with CSRF and Reset reloads saved values", async () => {
+    const initialGets = harness.fetch.requests.filter(
+        (request) => request.method === "GET" && request.url.startsWith("/api/account"),
+    ).length;
+    await visit("/account?save=1");
+    harness.byId("account-username").value = "renamed-user";
+    harness.byId("account-display-name").value = "Renamed User";
+    harness.byId("account-email").value = "renamed@example.com";
+    harness.byId("account-is-admin").checked = false;
+    harness.submit(harness.byId("account-form"));
+    await flushMicrotasks();
+
+    const patch = harness.fetch.last("/api/account");
+    assert.equal(patch.method, "PATCH");
+    assert.deepEqual(JSON.parse(patch.init.body), {
+        username: "renamed-user",
+        displayName: "Renamed User",
+        email: "renamed@example.com",
+        isAdmin: false,
+    });
+    assert.equal(patch.init.headers.get("X-CSRF-Token"), "csrf-token");
+    assert.equal(harness.byId("account-status").textContent, "Saved.");
+    assert.equal(harness.byId("account-username").value, "renamed-user");
+
+    const auth = await harness.load("js/core/auth.js");
+    assert.equal(auth.authState.user.username, "renamed-user");
+    assert.equal(auth.authState.user.displayName, "Renamed User");
+    assert.equal(auth.authState.user.email, "renamed@example.com");
+    assert.equal(auth.authState.user.isAdmin, false);
+    assert.equal(harness.byId("auth-display-name").textContent, "Renamed User");
+
+    harness.byId("account-reset").click();
+    await flushMicrotasks();
+    assert.equal(harness.fetch.requests.filter(
+        (request) => request.method === "GET" && request.url.startsWith("/api/account"),
+    ).length, initialGets + 2, "enter and Reset made GET /api/account requests");
+    assert.equal(harness.byId("account-username").value, "testuser");
+    assert.equal(harness.byId("account-display-name").value, "Test User");
+    assert.equal(harness.byId("account-email").value, "test@example.com");
+    assert.equal(harness.byId("account-is-admin").checked, true);
+    assert.equal(harness.byId("account-status").textContent, "Reset to saved values.");
+});
+
+test("the administrator control shows the correct disabled hints", async () => {
+    Object.assign(accountFixture, { isAdmin: false, canEditAdmin: false });
+    await visit("/account?roles=1");
+    assert.equal(harness.byId("account-is-admin").checked, false);
+    assert.equal(harness.byId("account-is-admin").disabled, true);
+    assert.equal(
+        harness.byId("account-admin-hint").textContent,
+        "Only administrators can change this setting.",
+    );
+
+    Object.assign(accountFixture, { isAdmin: true, canEditAdmin: false });
+    await visit("/account?reload=1");
+    assert.equal(harness.byId("account-is-admin").checked, true);
+    assert.equal(harness.byId("account-is-admin").disabled, true);
+    assert.equal(
+        harness.byId("account-admin-hint").textContent,
+        "At least one other administrator is required to change this setting.",
+    );
+    Object.assign(accountFixture, { isAdmin: true, canEditAdmin: true });
+});
+
+test("account save errors preserve the user's edits", async () => {
+    await visit("/account?error=1");
+    harness.byId("account-username").value = "my-unsaved-name";
+    harness.fetch.route(
+        /^\/api\/account$/,
+        new Response({ error: "email is already in use" }, { status: 409 }),
+    );
+    harness.submit(harness.byId("account-form"));
+    await flushMicrotasks();
+    assert.equal(harness.byId("account-status").textContent, "email is already in use");
+    assert.equal(harness.byId("account-username").value, "my-unsaved-name");
+});
+
+test("account save requires a non-empty username", async () => {
+    await visit("/account?required=1");
+    harness.byId("account-username").value = "   ";
+    const patchCount = harness.fetch.requests.filter((request) => request.method === "PATCH").length;
+    harness.submit(harness.byId("account-form"));
+    await flushMicrotasks();
+
+    assert.equal(harness.byId("account-status").textContent, "Username is required.");
+    assert.equal(harness.activeElement, harness.byId("account-username"));
+    assert.equal(
+        harness.fetch.requests.filter((request) => request.method === "PATCH").length,
+        patchCount,
+        "invalid username did not send a request",
+    );
+});
+
+test("leaving account aborts its pending request and clears status", async () => {
+    harness.fetch.route(/^\/api\/account$/, { pending: true });
+    await visit("/account?pending=1");
+    const pending = harness.fetch.last("/api/account");
+    assert.equal(harness.byId("account-status").textContent, "Loading…");
+    assert.equal(harness.byId("account-form").getAttribute("aria-busy"), "true");
+    await visit("/");
+    assert.equal(pending.init.signal.aborted, true);
+    assert.equal(harness.byId("account-status").textContent, "");
+});
+
+test("Change Password opens the dialog and Cancel restores focus", async () => {
+    await visit("/account?password-open=1");
+    const trigger = harness.byId("change-password-button");
+    harness.byId("change-password-current").value = "stale password";
+    harness.byId("change-password-status").textContent = "stale status";
+    trigger.click();
+
+    assert.equal(harness.byId("change-password-dialog").open, true);
+    assert.equal(harness.activeElement, harness.byId("change-password-current"));
+    assert.equal(harness.byId("change-password-current").value, "");
+    assert.equal(harness.byId("change-password-status").textContent, "");
+
+    harness.byId("change-password-cancel").click();
+    assert.equal(harness.byId("change-password-dialog").open, false);
+    assert.equal(harness.activeElement, trigger);
+});
+
+test("clicking the password dialog backdrop closes it and restores focus", async () => {
+    await visit("/account?password-backdrop=1");
+    const trigger = harness.byId("change-password-button");
+    trigger.click();
+    harness.fire(harness.byId("change-password-dialog"), "click");
+
+    assert.equal(harness.byId("change-password-dialog").open, false);
+    assert.equal(harness.activeElement, trigger);
+});
+
+test("mismatched passwords are rejected without a request", async () => {
+    await visit("/account?password-mismatch=1");
+    harness.byId("change-password-button").click();
+    harness.byId("change-password-current").value = "current-password-123";
+    harness.byId("change-password-new").value = "new-password-123";
+    harness.byId("change-password-confirm").value = "different-password-123";
+    const requestCount = harness.fetch.requests.filter(
+        (request) => request.url.startsWith("/api/account/password"),
+    ).length;
+    harness.submit(harness.byId("change-password-form"));
+    await flushMicrotasks();
+
+    assert.equal(
+        harness.byId("change-password-status").textContent,
+        "The new passwords do not match.",
+    );
+    assert.equal(harness.activeElement, harness.byId("change-password-confirm"));
+    assert.equal(
+        harness.fetch.requests.filter((request) => request.url.startsWith("/api/account/password")).length,
+        requestCount,
+    );
+
+    harness.byId("change-password-new").value = "short";
+    harness.byId("change-password-confirm").value = "short";
+    harness.submit(harness.byId("change-password-form"));
+    await flushMicrotasks();
+    assert.equal(
+        harness.byId("change-password-status").textContent,
+        "New password must be between 12 and 128 characters.",
+    );
+    assert.equal(
+        harness.fetch.requests.filter((request) => request.url.startsWith("/api/account/password")).length,
+        requestCount,
+    );
+});
+
+test("a successful password change sends CSRF and preserves the profile form", async () => {
+    changePasswordResponse = new Response(null, { status: 204 });
+    await visit("/account?password-success=1");
+    harness.byId("account-username").value = "unsaved-profile";
+    harness.byId("change-password-button").click();
+    harness.byId("change-password-current").value = "current-password-123";
+    harness.byId("change-password-new").value = "new-password-123";
+    harness.byId("change-password-confirm").value = "new-password-123";
+    harness.submit(harness.byId("change-password-form"));
+    await flushMicrotasks();
+
+    const request = harness.fetch.last("/api/account/password");
+    assert.equal(request.method, "POST");
+    assert.deepEqual(JSON.parse(request.init.body), {
+        currentPassword: "current-password-123",
+        newPassword: "new-password-123",
+    });
+    assert.equal(request.init.headers.get("X-CSRF-Token"), "csrf-token");
+    assert.equal(harness.byId("change-password-dialog").open, false);
+    assert.equal(harness.byId("account-status").textContent, "Password changed.");
+    assert.equal(harness.byId("account-username").value, "unsaved-profile");
+});
+
+test("an incorrect current password keeps the dialog open", async () => {
+    changePasswordResponse = new Response(
+        { error: "current password is incorrect" },
+        { status: 403 },
+    );
+    await visit("/account?password-forbidden=1");
+    harness.byId("change-password-button").click();
+    harness.byId("change-password-current").value = "wrong-password-123";
+    harness.byId("change-password-new").value = "new-password-123";
+    harness.byId("change-password-confirm").value = "new-password-123";
+    harness.submit(harness.byId("change-password-form"));
+    await flushMicrotasks();
+
+    assert.equal(harness.byId("change-password-dialog").open, true);
+    assert.equal(
+        harness.byId("change-password-status").textContent,
+        "Current password is incorrect.",
+    );
+    changePasswordResponse = new Response(null, { status: 204 });
+});
+
+test("leaving account closes an open password dialog", async () => {
+    await visit("/account?password-leave=1");
+    harness.byId("change-password-button").click();
+    await visit("/");
+    assert.equal(harness.byId("change-password-dialog").open, false);
 });
 
 test("the dashboard lifecycle loads and stops its refresh", async () => {

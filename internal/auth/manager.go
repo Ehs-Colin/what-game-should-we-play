@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/mail"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Ehs-Colin/what-game-should-we-play/internal/database/dbgen"
 	"github.com/Ehs-Colin/what-game-should-we-play/internal/logging"
@@ -26,6 +28,7 @@ const (
 	// defaultUserAdvisoryLockKey serializes default-account bootstrap across
 	// server instances. The value is arbitrary but must stay stable.
 	defaultUserAdvisoryLockKey int64 = 0x7767735f61757468
+	adminInvariantLockKey      int64 = 0x7767735f61646d6e
 )
 
 var (
@@ -35,6 +38,11 @@ var (
 	ErrRealAccountExists       = errors.New("real account already exists")
 	ErrUsernameTaken           = errors.New("username is already taken")
 	ErrInvalidUsername         = errors.New("invalid username")
+	ErrInvalidDisplayName      = errors.New("invalid display name")
+	ErrInvalidEmail            = errors.New("invalid email")
+	ErrEmailTaken              = errors.New("email is already in use")
+	ErrAdminChangeNotAllowed   = errors.New("not allowed to change administrator access")
+	ErrLastAdmin               = errors.New("at least one administrator is required")
 	ErrInvalidPassword         = errors.New("invalid password")
 )
 
@@ -45,9 +53,29 @@ const dummyPasswordHash = "$argon2id$v=19$m=19456,t=2,p=1$Ms3257xpwUlyQEUk5Lgdrg
 type Principal struct {
 	UserID            int64
 	Username          string
+	DisplayName       *string
+	Email             *string
+	IsAdmin           bool
 	IsDefault         bool
 	MustCreateAccount bool
 	CSRFToken         string
+}
+
+type Account struct {
+	ID           int64
+	Username     string
+	DisplayName  *string
+	Email        *string
+	IsAdmin      bool
+	IsDefault    bool
+	CanEditAdmin bool
+}
+
+type AccountUpdate struct {
+	Username    string
+	DisplayName string
+	Email       string
+	IsAdmin     bool
 }
 
 type LoginResult struct {
@@ -120,8 +148,11 @@ func (manager *Manager) EnsureDefaultUser(ctx context.Context, username, passwor
 
 	user, err := queries.CreateAppUser(ctx, dbgen.CreateAppUserParams{
 		Username:     username,
+		DisplayName:  sql.NullString{},
+		Email:        sql.NullString{},
 		PasswordHash: passwordHash,
 		IsDefault:    true,
+		IsAdmin:      true,
 		Now:          manager.now().UTC(),
 	})
 	if err != nil {
@@ -247,6 +278,9 @@ func (manager *Manager) ResolveSession(ctx context.Context, token string) (Princ
 	return Principal{
 		UserID:            session.UserID,
 		Username:          session.Username,
+		DisplayName:       nullStringPointer(session.DisplayName),
+		Email:             nullStringPointer(session.Email),
+		IsAdmin:           session.IsAdmin,
 		IsDefault:         session.IsDefault,
 		MustCreateAccount: session.IsDefault,
 		CSRFToken:         session.CsrfToken,
@@ -316,8 +350,11 @@ func (manager *Manager) CreateRealAccount(
 	now := manager.now().UTC()
 	user, err := queries.CreateAppUser(ctx, dbgen.CreateAppUserParams{
 		Username:     username,
+		DisplayName:  sql.NullString{},
+		Email:        sql.NullString{},
 		PasswordHash: passwordHash,
 		IsDefault:    false,
+		IsAdmin:      true,
 		Now:          now,
 	})
 	if err != nil {
@@ -330,7 +367,7 @@ func (manager *Manager) CreateRealAccount(
 	}); err != nil {
 		return LoginResult{}, fmt.Errorf("disable default app user: %w", err)
 	}
-	if err := queries.DeleteAppSessionsForUser(ctx, defaultUser.ID); err != nil {
+	if _, err := queries.DeleteAppSessionsForUser(ctx, defaultUser.ID); err != nil {
 		return LoginResult{}, fmt.Errorf("delete default app user sessions: %w", err)
 	}
 
@@ -347,6 +384,190 @@ func (manager *Manager) CreateRealAccount(
 		"username": user.Username,
 	})
 	return result, nil
+}
+
+// GetAccount returns the current account and whether its administrator flag
+// can be edited without risking the last-admin invariant.
+func (manager *Manager) GetAccount(ctx context.Context, principal Principal) (Account, error) {
+	user, err := manager.queries.GetAppUserByID(ctx, principal.UserID)
+	if err != nil {
+		return Account{}, fmt.Errorf("load app account: %w", err)
+	}
+	otherAdmins, err := manager.queries.CountOtherActiveAdmins(ctx, user.ID)
+	if err != nil {
+		return Account{}, fmt.Errorf("count other active administrators: %w", err)
+	}
+	return accountFromUser(user, otherAdmins > 0), nil
+}
+
+// UpdateAccount replaces the current user's profile fields. Administrator
+// demotions are serialized to ensure that concurrent changes cannot remove
+// the last active administrator.
+func (manager *Manager) UpdateAccount(
+	ctx context.Context,
+	principal Principal,
+	update AccountUpdate,
+) (Account, error) {
+	if principal.IsDefault {
+		return Account{}, ErrAccountCreationRequired
+	}
+
+	transaction, err := manager.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Account{}, fmt.Errorf("begin account update transaction: %w", err)
+	}
+	defer transaction.Rollback()
+
+	queries := manager.queries.WithTx(transaction)
+	user, err := queries.GetAppUserByIDForUpdate(ctx, principal.UserID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Account{}, ErrAccountCreationRequired
+		}
+		return Account{}, fmt.Errorf("load account for update: %w", err)
+	}
+
+	username := strings.TrimSpace(update.Username)
+	if err := validateUsername(username); err != nil {
+		return Account{}, err
+	}
+	displayName, err := normalizeDisplayName(update.DisplayName)
+	if err != nil {
+		return Account{}, err
+	}
+	email, err := normalizeEmail(update.Email)
+	if err != nil {
+		return Account{}, err
+	}
+
+	if update.IsAdmin != user.IsAdmin {
+		if !user.IsAdmin {
+			return Account{}, ErrAdminChangeNotAllowed
+		}
+		if _, err := transaction.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", adminInvariantLockKey); err != nil {
+			return Account{}, fmt.Errorf("lock administrator invariant: %w", err)
+		}
+		otherAdmins, err := queries.CountOtherActiveAdmins(ctx, user.ID)
+		if err != nil {
+			return Account{}, fmt.Errorf("count other active administrators: %w", err)
+		}
+		if otherAdmins == 0 {
+			return Account{}, ErrLastAdmin
+		}
+	}
+
+	now := manager.now().UTC()
+	updated, err := queries.UpdateAppUserProfile(ctx, dbgen.UpdateAppUserProfileParams{
+		Username:    username,
+		DisplayName: displayName,
+		Email:       email,
+		IsAdmin:     update.IsAdmin,
+		Now:         now,
+		ID:          user.ID,
+	})
+	if err != nil {
+		return Account{}, mapUpdateAppUserProfileError(err)
+	}
+
+	otherAdmins, err := queries.CountOtherActiveAdmins(ctx, updated.ID)
+	if err != nil {
+		return Account{}, fmt.Errorf("count other active administrators: %w", err)
+	}
+	account := accountFromUser(updated, otherAdmins > 0)
+	if err := transaction.Commit(); err != nil {
+		return Account{}, fmt.Errorf("commit account update transaction: %w", err)
+	}
+
+	changedFields := make([]string, 0, 4)
+	if user.Username != updated.Username {
+		changedFields = append(changedFields, "username")
+	}
+	if !nullStringsEqual(user.DisplayName, updated.DisplayName) {
+		changedFields = append(changedFields, "displayName")
+	}
+	if !nullStringsEqual(user.Email, updated.Email) {
+		changedFields = append(changedFields, "email")
+	}
+	if user.IsAdmin != updated.IsAdmin {
+		changedFields = append(changedFields, "isAdmin")
+	}
+	manager.logEvent("auth_account_updated", map[string]any{
+		"userId": user.ID,
+		"fields": changedFields,
+	})
+	return account, nil
+}
+
+// ChangePassword updates the password and revokes all sessions other than the
+// session used by the current request. If currentToken is empty, all sessions
+// are revoked.
+func (manager *Manager) ChangePassword(
+	ctx context.Context,
+	principal Principal,
+	currentToken string,
+	currentPassword string,
+	newPassword string,
+) error {
+	if principal.IsDefault {
+		return ErrAccountCreationRequired
+	}
+
+	transaction, err := manager.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin password change transaction: %w", err)
+	}
+	defer transaction.Rollback()
+
+	queries := manager.queries.WithTx(transaction)
+	user, err := queries.GetAppUserByIDForUpdate(ctx, principal.UserID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrAccountCreationRequired
+		}
+		return fmt.Errorf("load account for password change: %w", err)
+	}
+
+	valid, err := VerifyPassword(user.PasswordHash, currentPassword)
+	if err != nil || !valid {
+		return ErrInvalidCredentials
+	}
+	passwordHash, err := HashPassword(newPassword)
+	if err != nil {
+		return err
+	}
+	now := manager.now().UTC()
+	if err := queries.UpdateAppUserPassword(ctx, dbgen.UpdateAppUserPasswordParams{
+		PasswordHash: passwordHash,
+		Now:          now,
+		ID:           user.ID,
+	}); err != nil {
+		return fmt.Errorf("update account password: %w", err)
+	}
+
+	var revokedSessions int64
+	if currentToken == "" {
+		revokedSessions, err = queries.DeleteAppSessionsForUser(ctx, user.ID)
+		if err != nil {
+			return fmt.Errorf("delete account sessions: %w", err)
+		}
+	} else {
+		revokedSessions, err = queries.DeleteAppSessionsForUserExcept(ctx, dbgen.DeleteAppSessionsForUserExceptParams{
+			UserID:    user.ID,
+			TokenHash: HashSessionToken(currentToken),
+		})
+		if err != nil {
+			return fmt.Errorf("delete other account sessions: %w", err)
+		}
+	}
+
+	if err := transaction.Commit(); err != nil {
+		return fmt.Errorf("commit password change transaction: %w", err)
+	}
+	manager.logEvent("auth_password_changed", map[string]any{
+		"userId":          user.ID,
+		"revokedSessions": revokedSessions,
+	})
+	return nil
 }
 
 // Logout deletes the session for token. It is idempotent, including when the
@@ -404,6 +625,9 @@ func (manager *Manager) createSession(
 		Principal: Principal{
 			UserID:            user.ID,
 			Username:          user.Username,
+			DisplayName:       nullStringPointer(user.DisplayName),
+			Email:             nullStringPointer(user.Email),
+			IsAdmin:           user.IsAdmin,
 			IsDefault:         user.IsDefault,
 			MustCreateAccount: user.IsDefault,
 			CSRFToken:         csrfToken,
@@ -447,11 +671,72 @@ func mapCreateAppUserError(err error) error {
 	var postgresError *pgconn.PgError
 	if errors.As(err, &postgresError) && postgresError.Code == "23505" {
 		switch postgresError.ConstraintName {
-		case "app_users_single_real":
-			return ErrRealAccountExists
 		case "app_users_username_lower":
 			return ErrUsernameTaken
 		}
 	}
 	return fmt.Errorf("create app user: %w", err)
+}
+
+func mapUpdateAppUserProfileError(err error) error {
+	var postgresError *pgconn.PgError
+	if errors.As(err, &postgresError) && postgresError.Code == "23505" {
+		switch postgresError.ConstraintName {
+		case "app_users_username_lower":
+			return ErrUsernameTaken
+		case "app_users_email_lower":
+			return ErrEmailTaken
+		}
+	}
+	return fmt.Errorf("update app user profile: %w", err)
+}
+
+func normalizeDisplayName(value string) (sql.NullString, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return sql.NullString{}, nil
+	}
+	if utf8.RuneCountInString(value) > 64 {
+		return sql.NullString{}, fmt.Errorf("%w: display name must be between 1 and 64 characters", ErrInvalidDisplayName)
+	}
+	return sql.NullString{String: value, Valid: true}, nil
+}
+
+func normalizeEmail(value string) (sql.NullString, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return sql.NullString{}, nil
+	}
+	if utf8.RuneCountInString(value) > 255 {
+		return sql.NullString{}, fmt.Errorf("%w: email must be at most 255 characters", ErrInvalidEmail)
+	}
+	parsed, err := mail.ParseAddress(value)
+	if err != nil || parsed.Address != value {
+		return sql.NullString{}, fmt.Errorf("%w: email must be a valid address", ErrInvalidEmail)
+	}
+	return sql.NullString{String: value, Valid: true}, nil
+}
+
+func accountFromUser(user dbgen.AppUser, hasOtherAdmins bool) Account {
+	return Account{
+		ID:           user.ID,
+		Username:     user.Username,
+		DisplayName:  nullStringPointer(user.DisplayName),
+		Email:        nullStringPointer(user.Email),
+		IsAdmin:      user.IsAdmin,
+		IsDefault:    user.IsDefault,
+		CanEditAdmin: user.IsAdmin && hasOtherAdmins,
+	}
+}
+
+func nullStringsEqual(first, second sql.NullString) bool {
+	return first.Valid == second.Valid && (!first.Valid || first.String == second.String)
+}
+
+func nullStringPointer(value sql.NullString) *string {
+	if !value.Valid {
+		return nil
+	}
+	result := value.String
+	return &result
 }

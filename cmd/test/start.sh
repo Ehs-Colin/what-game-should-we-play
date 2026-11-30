@@ -205,6 +205,25 @@ if [[ ${create_user} -eq 1 ]]; then
     fail "user creation failed"
   fi
   rm -f "${cookie_jar}" "${response_file}"
+
+  # The second active administrator enables the Administrator checkbox for
+  # testuser and supplies an address for duplicate-email checks. The dummy
+  # hash intentionally does not provide interactive credentials.
+  psql "${db_url}" -v ON_ERROR_STOP=1 -q <<'SQL'
+INSERT INTO app_users (
+    username, display_name, email, password_hash, is_default, is_admin,
+    created_at, updated_at
+) VALUES (
+    'otheradmin',
+    'Other Admin',
+    'otheradmin@example.com',
+    '$argon2id$v=19$m=19456,t=2,p=1$Ms3257xpwUlyQEUk5Lgdrg$164dNAjDEzmkvqYJ7pgPiXCyjizl4kyGOz3fUzTXG2Q',
+    FALSE,
+    TRUE,
+    now(),
+    now()
+);
+SQL
 fi
 
 echo

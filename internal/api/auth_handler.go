@@ -16,9 +16,12 @@ import (
 const maxAuthRequestBodyBytes = 4 << 10
 
 type authUserResponse struct {
-	ID        int64  `json:"id"`
-	Username  string `json:"username"`
-	IsDefault bool   `json:"isDefault"`
+	ID          int64   `json:"id"`
+	Username    string  `json:"username"`
+	DisplayName *string `json:"displayName"`
+	Email       *string `json:"email"`
+	IsAdmin     bool    `json:"isAdmin"`
+	IsDefault   bool    `json:"isDefault"`
 }
 
 type authLoginResponse struct {
@@ -256,9 +259,12 @@ func loginResponse(result auth.LoginResult) authLoginResponse {
 
 func authUser(principal auth.Principal) authUserResponse {
 	return authUserResponse{
-		ID:        principal.UserID,
-		Username:  principal.Username,
-		IsDefault: principal.IsDefault,
+		ID:          principal.UserID,
+		Username:    principal.Username,
+		DisplayName: principal.DisplayName,
+		Email:       principal.Email,
+		IsAdmin:     principal.IsAdmin,
+		IsDefault:   principal.IsDefault,
 	}
 }
 

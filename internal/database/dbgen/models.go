@@ -63,14 +63,17 @@ type AppSession struct {
 }
 
 type AppUser struct {
-	ID           int64        `json:"id"`
-	Username     string       `json:"username"`
-	PasswordHash string       `json:"password_hash"`
-	IsDefault    bool         `json:"is_default"`
-	DisabledAt   sql.NullTime `json:"disabled_at"`
-	LastLoginAt  sql.NullTime `json:"last_login_at"`
-	CreatedAt    time.Time    `json:"created_at"`
-	UpdatedAt    time.Time    `json:"updated_at"`
+	ID           int64          `json:"id"`
+	Username     string         `json:"username"`
+	PasswordHash string         `json:"password_hash"`
+	IsDefault    bool           `json:"is_default"`
+	DisabledAt   sql.NullTime   `json:"disabled_at"`
+	LastLoginAt  sql.NullTime   `json:"last_login_at"`
+	CreatedAt    time.Time      `json:"created_at"`
+	UpdatedAt    time.Time      `json:"updated_at"`
+	DisplayName  sql.NullString `json:"display_name"`
+	Email        sql.NullString `json:"email"`
+	IsAdmin      bool           `json:"is_admin"`
 }
 
 type Category struct {

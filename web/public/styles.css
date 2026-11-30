@@ -246,7 +246,52 @@ h1:focus-visible {
     gap: 0.65rem;
 }
 
+.account-form {
+    display: grid;
+    gap: 0.4rem;
+    max-width: 36rem;
+}
+
+.account-form > label:not(.account-form__admin) {
+    margin-top: 0.35rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.account-form > input[type="text"],
+.account-form > input[type="email"] {
+    box-sizing: border-box;
+    width: 100%;
+}
+
+.account-form__admin {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin-top: 0.55rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.account-form__admin input {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+.account-form__admin input:disabled + span {
+    color: var(--muted);
+}
+
+.account-form #account-admin-hint {
+    margin: 0;
+}
+
+.account-form__password-button {
+    margin-left: auto;
+}
+
 input[type="text"],
+input[type="email"],
 input[type="number"],
 input[type="password"],
 input[type="search"],
@@ -262,6 +307,10 @@ select {
 }
 
 input[type="text"] {
+    flex: 1;
+}
+
+input[type="email"] {
     flex: 1;
 }
 
@@ -1346,6 +1395,7 @@ a.app-cell__name:hover {
 }
 
 .auth-status {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -1355,8 +1405,72 @@ a.app-cell__name:hover {
     font-size: 0.85rem;
 }
 
-.auth-status .button--secondary {
-    padding: 0.45rem 0.8rem;
+.auth-status .auth-menu__trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.45rem 0.55rem;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-weight: 600;
+    text-shadow: none;
+}
+
+.auth-status .auth-menu__trigger:hover:not(:disabled),
+.auth-status .auth-menu__trigger:focus-visible {
+    border-color: transparent;
+    background: transparent;
+    color: var(--text-strong);
+}
+
+.auth-menu__chevron {
+    font-size: 0.75rem;
+}
+
+.auth-menu {
+    position: absolute;
+    z-index: 30;
+    top: calc(100% + 0.35rem);
+    right: 0;
+    width: max-content;
+    min-width: 11rem;
+    max-width: calc(100vw - 2rem);
+    padding: 0.35rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    background: var(--surface-raised);
+    box-shadow: var(--shadow);
+}
+
+.auth-menu[hidden] {
+    display: none;
+}
+
+.auth-menu a,
+.auth-menu button {
+    display: block;
+    width: 100%;
+    padding: 0.6rem 0.75rem;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-weight: 500;
+    text-align: left;
+    text-decoration: none;
+    text-shadow: none;
+}
+
+.auth-menu a:hover,
+.auth-menu a:focus-visible,
+.auth-menu button:hover:not(:disabled),
+.auth-menu button:focus-visible {
+    border-color: transparent;
+    background: var(--surface-hover);
+    color: var(--text-strong);
 }
 
 @media (max-width: 48rem) {
