@@ -33,7 +33,7 @@ You need:
 - A **TLS-terminating reverse proxy** such as nginx, Caddy, or Traefik if the
   installation is reachable from the internet. Do not publish port `3030`
   directly. See
-  [Behind a reverse proxy](../../README.md#behind-a-reverse-proxy).
+  [Behind a reverse proxy](../reverse-proxy.md).
 
 The server must be mounted at the **root of a host or subdomain** (for example
 `https://games.example.com`). A subpath such as `/wgswp/` is not supported.
@@ -101,7 +101,7 @@ Node is not needed to build or run the server.
 4. Put the installation behind TLS before exposing it. Set `APP_ORIGIN` to the
    public HTTPS origin and, when exactly one proxy sits in front, set
    `TRUSTED_PROXY_HOPS=1`. See
-   [Behind a reverse proxy](../../README.md#behind-a-reverse-proxy).
+   [Behind a reverse proxy](../reverse-proxy.md).
 5. Copy database backups off the host. Each guide describes its own backup
    procedure; automatic backups are not a substitute for off-host copies.
 
