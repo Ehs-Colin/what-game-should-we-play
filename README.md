@@ -4,6 +4,10 @@ Game Picker Utility is a self-hosted web application that helps groups decide wh
 
 > What Game Should We Play?
 
+## Motivation
+
+The idea for this project was to allow a group of gamers to compare and select new or interesting games to play that they already owned.
+
 ## Quick Start
 
 The fastest path is the Docker Compose stack. You need Docker Engine 24 or newer
