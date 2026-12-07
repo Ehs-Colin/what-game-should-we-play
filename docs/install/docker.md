@@ -242,7 +242,7 @@ only enable it when clients cannot reach the container directly.
 
 Mount the app at the **root of a host or subdomain**; subpath mounting is not
 supported. See
-[Behind a reverse proxy](../../README.md#behind-a-reverse-proxy) for nginx,
+[Behind a reverse proxy](../reverse-proxy.md) for nginx,
 Caddy, and Traefik examples, including the longer timeouts needed for
 Steam-backed requests. `GET /health` is public and suitable for proxy and
 container health checks.

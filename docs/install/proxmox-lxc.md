@@ -197,7 +197,7 @@ per-IP limits.
 See
 [Reverse proxy and TLS](../../deploy/proxmox/README.md#reverse-proxy-and-tls)
 for the container-specific steps, and
-[Behind a reverse proxy](../../README.md#behind-a-reverse-proxy) for nginx,
+[Behind a reverse proxy](../reverse-proxy.md) for nginx,
 Caddy, and Traefik examples, including the longer timeouts needed for
 Steam-backed requests.
 
